@@ -10,6 +10,7 @@ import { canUserEditEvent } from '@/lib/event-permissions'
 import { EventViewTracker } from '@/components/EventViewTracker'
 import { EventPushPrompt } from '@/components/EventPushPrompt'
 import { attendanceCopy, capacityLine, isEventFull } from '@/lib/event-attendance-copy'
+import { registrarName, registrarRouteLabel, type RegistrarEvent } from '@/lib/event-registrar'
 import { AnnounceEventButton } from './_components/AnnounceEventButton'
 import { joinEvent, leaveEvent, claimEvent, manageParticipant } from '../actions'
 
@@ -45,6 +46,23 @@ export default async function EventDetailPage({
     : false
 
   const isAdmin = user ? ((await supabase.rpc('is_admin')).data === true) : false
+
+  // 代理登録を「だれが」したかは運営にだけ見せる（会員の表示名は本名のことがある）。
+  // 代理登録では organizer_id が登録した会員を指す。
+  let registrar: { name: string; route: string; at: string } | null = null
+  if (isAdmin && event.proxy_registration) {
+    const { data: registrarMember } = await supabase
+      .from('members')
+      .select('display_name')
+      .eq('id', event.organizer_id)
+      .maybeSingle()
+    const ev = event as RegistrarEvent
+    registrar = {
+      name: registrarName(ev, registrarMember?.display_name, process.env.INGEST_BOT_MEMBER_ID),
+      route: registrarRouteLabel(ev),
+      at: new Date(event.created_at).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' }),
+    }
+  }
 
   const { data: participants } = await supabase
     .from('event_participants')
@@ -128,6 +146,15 @@ export default async function EventDetailPage({
               <span>個人主催</span>
             )}
           </p>
+          {registrar && (
+            <p className="mb-3 rounded border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
+              <span className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500 dark:bg-slate-800">運営だけに表示</span>
+              代理登録した人：<span className="font-semibold text-slate-900 dark:text-slate-100">{registrar.name}</span>
+              <span className="ml-2">経路：{registrar.route}</span>
+              <span className="ml-2">登録日：{registrar.at}</span>
+              <Link href={`/admin/events?by=${event.organizer_id}`} className="ml-2 underline">この人の登録一覧</Link>
+            </p>
+          )}
           <p className="whitespace-pre-wrap text-slate-800 dark:text-slate-200">{event.description}</p>
           {event.location && <p className="mt-3 text-sm">📍 {event.location}</p>}
           {event.fee != null && <p className="text-sm">参加費: {event.fee} 円</p>}
