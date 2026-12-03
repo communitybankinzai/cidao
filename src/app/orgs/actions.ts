@@ -519,6 +519,16 @@ export async function approveClaim(orgId: string, memberId: string) {
   // 1件も変わらなかったら成功扱いにしない（黙って何も起きないのを防ぐ）
   if (!approved || approved.length === 0) throw new Error('承認失敗: 対象の申告が見つかりません')
 
+  // 誰が承認したかを運営どうしで分かるようにする（管理画面「最近の処理」に出す）
+  await recordWrite({
+    actorId: user.id,
+    action: 'claim.approve',
+    targetType: 'membership',
+    targetId: orgId,
+    detail: { org_id: orgId, member_id: memberId, role: row?.role ?? null },
+    isAdmin: true,
+  })
+
   // 代表者承認時、その団体に既存代表者がいなければ representative_id を更新。
   // また public_flag=false の新規団体ならここで公開する。
   if (row?.role === 'representative') {
@@ -588,6 +598,14 @@ export async function rejectClaim(orgId: string, memberId: string) {
   // 上で運営であることを確かめたうえで、ここから先の読み書きは service_role で行う。
   const db = createAdminClient()
 
+  // 却下すると申告の行（と未公開の団体）が消えるので、名前は消す前に控えておく
+  const { data: before } = await db
+    .from('memberships')
+    .select('role, organizations(name), members!memberships_member_id_fkey(display_name)')
+    .eq('org_id', orgId)
+    .eq('member_id', memberId)
+    .maybeSingle()
+
   const { data: rejected, error } = await db
     .from('memberships')
     .delete()
@@ -597,6 +615,22 @@ export async function rejectClaim(orgId: string, memberId: string) {
     .select('member_id')
   if (error) throw new Error(`却下失敗: ${error.message}`)
   if (!rejected || rejected.length === 0) throw new Error('却下失敗: 対象の申告が見つかりません')
+
+  // 誰が却下したかを運営どうしで分かるようにする（管理画面「最近の処理」に出す）
+  await recordWrite({
+    actorId: user.id,
+    action: 'claim.reject',
+    targetType: 'membership',
+    targetId: orgId,
+    detail: {
+      org_id: orgId,
+      member_id: memberId,
+      role: before?.role ?? null,
+      org_name: (before?.organizations as unknown as { name?: string } | null)?.name ?? null,
+      member_name: (before?.members as unknown as { display_name?: string } | null)?.display_name ?? null,
+    },
+    isAdmin: true,
+  })
 
   // 未公開（申告中）の新規団体で、承認済のメンバーが他に居なければ団体ごと削除
   const { data: org } = await db

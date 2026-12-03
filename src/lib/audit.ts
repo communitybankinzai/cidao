@@ -30,6 +30,8 @@ export type AuditAction =
   | 'org.delete'
   | 'review.clear'   // 投稿の審査：運営が「問題なし」とした（止めていれば公開に戻した）
   | 'review.remove'  // 投稿の審査：運営が非公開にした／コメントを削除した
+  | 'claim.approve'  // 所属申告：運営が承認した（管理画面に「誰が処理したか」を出すため）
+  | 'claim.reject'   // 所属申告：運営が却下した（申告の行は消えるので、跡はここにしか残らない）
 
 function adminClient() {
   const supaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? ''

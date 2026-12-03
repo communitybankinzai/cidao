@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import { Button } from '@/components/ui/button'
+import { nameWithSan } from '@/lib/honorific'
 import { approveClaim, rejectClaim } from '../../orgs/actions'
 
 const ROLE_LABEL: Record<string, string> = {
@@ -32,6 +33,62 @@ export default async function AdminClaimsPage() {
 
   type Row = NonNullable<typeof claims>[number]
   const rows = (claims ?? []) as Row[]
+
+  // 最近30日の処理（誰が承認・却下したか）。通知を見て開いたら0件だった、を防ぐ（2026-12-04 代表の指摘）。
+  // 承認は memberships.approved_by から（記録を足す前の承認も出る）、却下は申告の行が消えるので audit_logs から。
+  // eslint-disable-next-line react-hooks/purity -- サーバー部品で開いた時刻から30日を数えるだけ
+  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+  const [{ data: approvedRows }, { data: rejectLogs }] = await Promise.all([
+    supabase
+      .from('memberships')
+      .select(
+        'org_id, member_id, role, approved_at, approved_by, organizations(name), members!memberships_member_id_fkey(display_name)',
+      )
+      .eq('status', 'confirmed')
+      .gte('approved_at', since)
+      .order('approved_at', { ascending: false })
+      .limit(30),
+    supabase
+      .from('audit_logs')
+      .select('actor_id, detail, timestamp')
+      .eq('action', 'claim.reject')
+      .gte('timestamp', since)
+      .order('timestamp', { ascending: false })
+      .limit(30),
+  ])
+
+  type Done = { key: string; kind: 'approve' | 'reject' | 'auto'; at: string; memberName: string; orgName: string; role: string | null; byId: string | null }
+  const done: Done[] = []
+  for (const a of approvedRows ?? []) {
+    done.push({
+      key: `a:${a.org_id}:${a.member_id}`,
+      kind: a.approved_by ? 'approve' : 'auto',
+      at: String(a.approved_at),
+      memberName: (a.members as unknown as { display_name?: string } | null)?.display_name ?? '（不明）',
+      orgName: (a.organizations as unknown as { name?: string } | null)?.name ?? '（不明な団体）',
+      role: a.role,
+      byId: a.approved_by,
+    })
+  }
+  for (const [i, r] of (rejectLogs ?? []).entries()) {
+    const d = (r.detail ?? {}) as { member_name?: string; org_name?: string; role?: string }
+    done.push({
+      key: `r:${i}:${r.timestamp}`,
+      kind: 'reject',
+      at: String(r.timestamp),
+      memberName: d.member_name ?? '（不明）',
+      orgName: d.org_name ?? '（削除された団体）',
+      role: d.role ?? null,
+      byId: r.actor_id,
+    })
+  }
+  done.sort((x, y) => (x.at < y.at ? 1 : -1))
+  const byIds = [...new Set(done.map((d) => d.byId).filter((v): v is string => !!v))]
+  const byName = new Map<string, string>()
+  if (byIds.length > 0) {
+    const { data: ms } = await supabase.from('members').select('id, display_name').in('id', byIds)
+    for (const m of ms ?? []) byName.set(m.id, m.display_name)
+  }
 
   async function handleApprove(formData: FormData) {
     'use server'
@@ -147,6 +204,48 @@ export default async function AdminClaimsPage() {
             })}
           </ul>
         )}
+
+        <section className="space-y-2 pt-4">
+          <h2 className="text-lg font-semibold">最近30日の処理</h2>
+          <p className="text-xs text-slate-500">
+            だれが承認・却下したかを運営メンバーどうしで確かめるための一覧です。通知を見て開いたのに承認待ちが0件なら、ここで処理済みかどうかを確かめてください。
+          </p>
+          {done.length === 0 ? (
+            <p className="text-sm text-slate-400 py-4">この30日に処理した申告はありません</p>
+          ) : (
+            <ul className="divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg">
+              {done.map((d) => {
+                const by = d.byId ? (byName.get(d.byId) ?? '（不明な運営メンバー）') : null
+                return (
+                  <li key={d.key} className="px-4 py-2.5 text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span
+                      className={
+                        'px-1.5 py-0.5 rounded text-[11px] font-semibold ' +
+                        (d.kind === 'reject'
+                          ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200'
+                          : d.kind === 'auto'
+                            ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                            : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200')
+                      }
+                    >
+                      {d.kind === 'reject' ? '却下' : d.kind === 'auto' ? '自動承認' : '承認'}
+                    </span>
+                    <span className="min-w-0">
+                      {d.memberName}
+                      <span className="text-slate-500"> → {d.orgName}</span>
+                      {d.role && <span className="text-xs text-slate-500">（{ROLE_LABEL[d.role] ?? d.role}）</span>}
+                    </span>
+                    <span className="text-xs text-slate-600 dark:text-slate-400 ml-auto">
+                      {by ? `${nameWithSan(by)}が${d.kind === 'reject' ? '却下' : '承認'}` : '運営の操作なし'}
+                      {' ・ '}
+                      {new Date(d.at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </section>
       </div>
     </div>
   )
