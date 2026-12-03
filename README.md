@@ -1,5 +1,15 @@
 # CiDAO
 
+> **English summary**
+>
+> CiDAO is an open-source civic platform for Inzai City, Chiba, Japan (pop. ~110,000), run by Community Bank Inzai, a volunteer citizens' group registered with the city.
+> It lets residents and local groups share events, post and vote on community proposals, and find local information, with LINE login so that people who don't use other apps can join.
+>
+> - **Live:** https://cidao.vercel.app (hosted on Vercel, Next.js + Supabase)
+> - **Usage (Dec 2026):** 80 registered members, 260 local organizations, 772 local events, 10 community proposals with 24 votes, 263 local food reports, about 15,000 page views since July 2026
+> - **Related public maps:** disaster map with 1,200+ timeline items on road closures and river levels, and a 3D map of local cultural heritage
+> - **License:** source code under the [MIT License](LICENSE); images, audio, video and documents are excluded ([NOTICE](NOTICE)). Please follow our [Code of Conduct](CODE_OF_CONDUCT.md).
+
 地域の会員・団体、提案・投票、イベントなどを扱う Next.js / Supabase アプリです。AIインタビュー型人材バンクは段階開発で追加します。Phase 1 の共通基盤に、Phase 2 の受付・同意・AIインタビュー・まとめ表示を追加しました。プロフィール生成・編集・公開は後続フェーズです。
 
 ## 前提とセットアップ
