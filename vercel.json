@@ -41,6 +41,10 @@
       "schedule": "32 21 * * *"
     },
     {
+      "path": "/api/cron/inzai-shimin-school-sync",
+      "schedule": "40 21 * * *"
+    },
+    {
       "path": "/api/cron/instagram-events-sync",
       "schedule": "35 21 * * 0"
     }

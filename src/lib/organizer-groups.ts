@@ -66,6 +66,7 @@ const SOURCE_LABELS: Record<string, string> = {
   'cocola-image-scan': 'チラシ画像',
   'inzai-bunka-calendar': '文化ホール',
   'goguynet-cosmos': '号外NET',
+  'inzai-shimin-school': '市民スクール',
 }
 
 export function sourceLabel(externalSource: string | null | undefined): string {

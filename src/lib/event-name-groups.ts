@@ -42,6 +42,7 @@ export function eventSourceLabel(externalSource: string | null | undefined): str
     case 'instagram-account':
     case 'instagram-hashtag': return 'Instagram'
     case 'goguynet-cosmos': return '号外NET'
+    case 'inzai-shimin-school': return 'いんざい市民スクール'
     default: return 'その他の情報元'
   }
 }
