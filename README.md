@@ -143,4 +143,4 @@ Phase 2の検証・制約は [Phase 2 報告](docs/talent-bank/phase2-report.md)
 
 ## ライセンス
 
-ソースコードは [MIT ライセンス](LICENSE) で公開しています。`public/` と `docs/` の画像・音声・動画・文書は対象外です（詳しくは LICENSE の末尾）。
+ソースコードは [MIT ライセンス](LICENSE) で公開しています。`public/` と `docs/` の画像・音声・動画・文書は対象外です（詳しくは [NOTICE](NOTICE)）。
