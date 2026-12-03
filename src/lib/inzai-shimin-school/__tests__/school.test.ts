@@ -69,6 +69,9 @@ describe('syncInzaiShiminSchool', () => {
   }
   const items = parseListHtml(fx('list-2026-12-04.html'))
   for (const it of items) pages[`course/detail.html?no=${it.no}`] = fx(detailByDate[it.date.slice(0, 7)])
+  // 3/7 の回は実際の講座ページどおり「開催日時」欄が空（同じ題名の回から日時を借りる）
+  const mar = items.find((i) => i.date === '2027-03-07')!
+  pages[`course/detail.html?no=${mar.no}`] = fx('detail-2477-empty-schedule.html')
   const fetchFn = (async (url: string) => {
     const key = Object.keys(pages).find((k) => String(url).endsWith(k))
     return key ? new Response(pages[key], { status: 200 }) : new Response('nf', { status: 404 })

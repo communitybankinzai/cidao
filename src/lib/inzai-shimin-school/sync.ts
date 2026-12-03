@@ -145,9 +145,19 @@ export async function syncInzaiShiminSchool(db: SchoolSyncDb, opts: SyncOptions)
     }),
   )
 
+  // 連続講座の回によっては「開催日時」欄が空のことがある（2026-12-04 実例：講座番号2477）。
+  // 同じ題名の別の回の詳細に全回の日時が並んでいるので、それを借りる
+  const sessionsByTitle = new Map<string, SchoolDetail['sessions']>()
+  for (const it of future) {
+    const d = details.get(it.no)
+    if (d && d.sessions.length > 0 && !sessionsByTitle.has(it.title)) sessionsByTitle.set(it.title, d.sessions)
+  }
   const candidates: SchoolCandidate[] = []
   for (const it of future) {
-    const c = toCandidate(it, details.get(it.no) ?? null)
+    const own = details.get(it.no) ?? null
+    const borrowed = sessionsByTitle.get(it.title)
+    const d = own && own.sessions.length === 0 && borrowed ? { ...own, sessions: borrowed } : own
+    const c = toCandidate(it, d)
     if (c) candidates.push(c)
     else if (details.get(it.no)) result.skipped.push(`時刻が読めない: ${it.date} ${it.title}`)
   }
