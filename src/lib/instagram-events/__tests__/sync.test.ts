@@ -12,6 +12,7 @@ import {
   candidateToRow,
   findDuplicateByDateTitle,
   findDuplicateByPlaceTime,
+  looksLikeYearRollover,
   occurrencesOf,
   syncInstagramEvents,
   toCandidateDescription,
@@ -388,5 +389,18 @@ describe('syncInstagramEvents：食レポ用のハッシュタグ（2026-11-13�
     const fetchFn = (async (input: string | URL | Request) => { urls.push(String(input)); return base(input as never) }) as unknown as typeof fetch
     await syncInstagramEvents(fakeDb({}), { apiKey: 'k', botMemberId: BOT, now: new Date('2026-10-01T00:00:00Z'), fetchFn, gourmetHashtags: ['印西グルメ'] })
     expect(urls.filter((u) => u.includes('ig_hashtag_search')).length).toBe(1)
+  })
+})
+
+describe('looksLikeYearRollover（年の読み違いの歯止め・2026-12-06）', () => {
+  it('11/17 の投稿が 2027-11-09 になっていたら読み違いとみなす', () => {
+    expect(looksLikeYearRollover('2026-11-17T01:00:00+0000', '2027-11-09')).toBe(true)
+  })
+  it('投稿から数か月先の告知はそのまま通す', () => {
+    expect(looksLikeYearRollover('2026-11-17T01:00:00+0000', '2027-03-20')).toBe(false)
+    expect(looksLikeYearRollover('2026-12-06T01:00:00+0000', '2026-12-20')).toBe(false)
+  })
+  it('投稿日時が読めないときは止めない', () => {
+    expect(looksLikeYearRollover('', '2027-11-09')).toBe(false)
   })
 })

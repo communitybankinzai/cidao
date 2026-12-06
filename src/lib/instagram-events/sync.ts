@@ -202,6 +202,21 @@ function plusHours(local: string, hours: number): string {
   return jst.toISOString().slice(0, 16)
 }
 
+/**
+ * 投稿日から1年近く先の日付は、年の書かれていないチラシの読み違いとみなす（2026-12-06）。
+ * AI には「年が無ければ今日から最も近い未来」と頼んでいるため、開催日を過ぎてから読んだ投稿は翌年の日付になる。
+ * 例：11/17 に読んだ「11/9 開催」の投稿が 2027-11-09 の下書きになり、運営が手で見送る手間になっていた（12/6 時点で8件）
+ */
+export const YEAR_ROLLOVER_DAYS = 300
+
+export function looksLikeYearRollover(postedAt: string, date: string): boolean {
+  // Instagram の timestamp は '2026-10-01T02:54:42+0000' 形式（時差にコロンが無い）
+  const t = Date.parse(postedAt.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'))
+  const d = Date.parse(`${date}T00:00:00+09:00`)
+  if (!Number.isFinite(t) || !Number.isFinite(d)) return false
+  return d - t > YEAR_ROLLOVER_DAYS * 86_400_000
+}
+
 export type Occurrence = { start_at: string; end_at: string; timeAssumed: boolean }
 
 /** 抽出結果の日程を 1 日 1 件に揃える。終了が無い／開始より前なら開始の 2 時間後 */
@@ -507,6 +522,10 @@ export async function processPosts(
       const date = occ.start_at.slice(0, 10)
       if (date < r.today) {
         result.skipped.push(`${d.title}（${date}）は過去`)
+        continue
+      }
+      if (looksLikeYearRollover(m.timestamp, date)) {
+        result.skipped.push(`${d.title}（${date}）は投稿日から1年近く先（年の読み違いの疑い）`)
         continue
       }
       result.fetched.future++
