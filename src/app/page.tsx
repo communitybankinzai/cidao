@@ -16,6 +16,7 @@ import {
   Building2,
   CalendarDays,
   CircleHelp,
+  ClipboardList,
   Hospital,
   Bus,
   Lightbulb,
@@ -207,6 +208,8 @@ export default async function Home() {
           <RoundLink href="/hospitals" icon={Hospital} label="病院" color="teal" track="hospitals" />
           {/* 印西バスマップ（2026-11-27 試作）。市内のバスを1枚の地図に。提案 c0ba6528 の試作 */}
           <RoundLink href="/bus" icon={Bus} label="バス" color="violet" track="bus" />
+          {/* 暮らしの手続き案内（2026-12-06・事業主決定C）。転入・子育て・助成・ごみの市の公式ページへの入口 */}
+          <RoundLink href="/kurashi" icon={ClipboardList} label="くらし" color="sky" track="kurashi" />
         </RoundRow>
         {/* 実例を見た人を、次の「あったらいいな」の提案へつなぐ（2026-11-23 事業主決定）。未ログインはログイン後に投稿画面へ */}
         <Link
