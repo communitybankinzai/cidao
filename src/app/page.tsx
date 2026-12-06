@@ -17,11 +17,13 @@ import {
   CalendarDays,
   CircleHelp,
   ClipboardList,
+  CloudSun,
   Hospital,
   Bus,
   Lightbulb,
   LogIn,
   Map as MapIcon,
+  MapPinned,
   Megaphone,
   ShieldAlert,
   Smartphone,
@@ -210,6 +212,10 @@ export default async function Home() {
           <RoundLink href="/bus" icon={Bus} label="バス" color="violet" track="bus" />
           {/* 暮らしの手続き案内（2026-12-06・事業主決定C）。転入・子育て・助成・ごみの市の公式ページへの入口 */}
           <RoundLink href="/kurashi" icon={ClipboardList} label="くらし" color="sky" track="kurashi" />
+          {/* しせつマップ（2026-12-06）。印西市オープンデータ＋OpenStreetMap の施設を種類のアイコンで切り替えて地図に出す */}
+          <RoundLink href="/shisetsu" icon={MapPinned} label="しせつ" color="emerald" track="shisetsu" />
+          {/* 印西のてんき（2026-12-06）。Open-Meteo の今・12時間の雨・7日間 */}
+          <RoundLink href="/tenki" icon={CloudSun} label="てんき" color="orange" track="tenki" />
         </RoundRow>
         {/* 実例を見た人を、次の「あったらいいな」の提案へつなぐ（2026-11-23 事業主決定）。未ログインはログイン後に投稿画面へ */}
         <Link

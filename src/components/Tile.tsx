@@ -277,6 +277,9 @@ const ROUND_COLORS = {
   violet: { disc: 'border-violet-600 dark:border-violet-400', icon: 'text-violet-600 dark:text-violet-300' },
   // 暮らしの手続き案内（2026-12-06）
   sky: { disc: 'border-sky-700 dark:border-sky-400', icon: 'text-sky-700 dark:text-sky-300' },
+  // しせつマップ・てんき（2026-12-06）
+  emerald: { disc: 'border-emerald-700 dark:border-emerald-400', icon: 'text-emerald-700 dark:text-emerald-300' },
+  orange: { disc: 'border-orange-600 dark:border-orange-400', icon: 'text-orange-600 dark:text-orange-300' },
 } satisfies Record<string, { disc: string; icon: string }>
 
 export type RoundColor = keyof typeof ROUND_COLORS
