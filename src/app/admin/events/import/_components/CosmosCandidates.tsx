@@ -26,6 +26,7 @@ function sourceLabel(r: { external_source: string; external_source_id: string })
   if (r.external_source === 'instagram-hashtag') return 'Instagram #印西'
   if (r.external_source === 'instagram-account') return 'Instagram アカウント'
   if (r.external_source === 'inzai-shimin-school') return 'いんざい市民スクール'
+  if (r.external_source === 'bighop') return 'BIG HOP'
   if (r.external_source_id.startsWith('chiicomi:')) return 'ちいき新聞'
   if (r.external_source_id.startsWith('goguynet:')) return '号外NET'
   return r.external_source

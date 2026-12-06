@@ -50,6 +50,7 @@ const SOURCE_KIND_LABEL: Record<string, string> = {
   'instagram-hashtag': 'Instagram',
   'goguynet-cosmos': 'goguynet',
   'inzai-shimin-school': 'いんざい市民スクール',
+  bighop: 'BIG HOP',
 }
 
 export function sourceKindLabel(externalSource: string | null | undefined): string {
