@@ -1,13 +1,15 @@
 import { PageShell } from '@/components/layout/PageShell'
-import { PageHeader } from '@/components/layout/PageHeader'
 import type { Metadata } from 'next'
-import { ArrowUpRight } from 'lucide-react'
+import { ClipboardList } from 'lucide-react'
+import { CbiBand } from '@/components/CbiBand'
+import { KurashiScenes, type KurashiSection } from './_components/KurashiScenes'
 
 // 暮らしの手続き案内（2026-12-06・事業主決定C）。ホームの「あったらいいな」の「くらし」から開く。
 // 引っ越してきた人・子育て中の人が「何をどこで手続きするか」を、印西市の公式ページへの入口として並べる。
 // 中身（金額・期限・必要書類）は書き写さない。古い写しを見て手続きを誤る害を避け、必ず市のページで確かめてもらう。
 // リンクは 2026-12-06 に全30本を開いて確かめた（すべて 200・題名一致）。市のページが動いたら、ここも直す。
 // ログインしていなくても見られる。サーバーの処理は使わない（静的なページ）。
+// 見た目（2026-12-06 事業主指示）：CBI の紺の帯＋場面のタブ＋番号つきの手順。一度に1場面だけ出す（KurashiScenes）。
 
 export const metadata: Metadata = {
   title: '暮らしの手続き案内（印西市） | CiDAO',
@@ -17,13 +19,21 @@ export const metadata: Metadata = {
 const CHECKED_AT = '2026年12月6日'
 const CITY = 'https://www.city.inzai.lg.jp'
 
-type Item = { label: string; path: string; note?: string }
-type Section = { id: string; emoji: string; title: string; lead: string; items: Item[] }
+// 帯の「きょうのひとこと」。このページのリンク先に書いてあることだけを短く言い直す（数字や期限を新しく足さない）
+const TIPS = [
+  '転入届は、引っ越した日から14日以内が目安です。',
+  '助成や手当の多くは、自分で申し込まないと受け取れません。',
+  'ごみの分け方と収集日は地区によって違います。市のアプリで収集日を知らせてもらえます。',
+  'プラスチックごみの出し方は、令和7年10月から変わっています。',
+  '市の一部の窓口は、令和8年7月1日から受付時間が変わっています。行く前に確かめましょう。',
+  '捨て方に迷ったら「分別が大事典」で品目から調べられます。',
+]
 
-const SECTIONS: Section[] = [
+const SECTIONS: KurashiSection[] = [
   {
     id: 'move',
-    emoji: '🏠',
+    icon: 'move',
+    tab: '引っ越し',
     title: '引っ越してきたら',
     lead: '転入届は、引っ越した日から14日以内が目安です。くわしい期限と持ち物は市のページで確かめてください。',
     items: [
@@ -40,7 +50,8 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'child',
-    emoji: '👶',
+    icon: 'child',
+    tab: '子育て',
     title: '妊娠・出産・子育て',
     lead: '妊娠の届出から保育園の申込みまで、子育ての手続きの入口です。',
     items: [
@@ -56,7 +67,8 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'support',
-    emoji: '💴',
+    icon: 'support',
+    tab: '助成・手当',
     title: 'もらい忘れに注意：助成・手当',
     lead: '助成や手当の多くは、自分で申し込まないと受け取れません。当てはまりそうなものがないか、一覧で確かめてください。',
     items: [
@@ -69,7 +81,8 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'gomi',
-    emoji: '♻️',
+    icon: 'gomi',
+    tab: 'ごみ',
     title: 'ごみの出し方',
     lead: '分け方と収集日は地区によって違います。市のアプリを入れると、収集日を知らせてくれます。',
     items: [
@@ -83,7 +96,8 @@ const SECTIONS: Section[] = [
   },
   {
     id: 'other',
-    emoji: '🧭',
+    icon: 'other',
+    tab: 'そのほか',
     title: 'ほかの手続き・困ったとき',
     lead: '結婚・就職・介護・おくやみなど、ほかの場面の手続きと、市の相談窓口です。',
     items: [
@@ -96,54 +110,20 @@ const SECTIONS: Section[] = [
 export default function KurashiPage() {
   return (
     <PageShell feature="help">
-      <PageHeader
-        feature="help"
-        title="暮らしの手続き案内（印西市）"
-        back={{ href: '/', label: 'ホーム' }}
-        compact
-        summary="引っ越し・子育て・助成金・ごみの出し方など、印西市の手続きの公式ページへの入口をまとめました。押すと市のページが新しいタブで開きます。"
-      />
+      <CbiBand
+        icon={ClipboardList}
+        eyebrow="CiDAO × CBI くらしの道具"
+        title="暮らしの手続き案内"
+        lead="場面を選ぶと、印西市の公式ページへの入口が順番に出ます。押すと市のページが新しいタブで開きます。"
+        tips={TIPS}
+      >
+        <p className="flex flex-wrap gap-1.5 text-xs">
+          <span className="rounded-full bg-white/15 px-2.5 py-1">{SECTIONS.length}つの場面</span>
+          <span className="rounded-full bg-white/15 px-2.5 py-1">公式ページ {SECTIONS.reduce((n, s) => n + s.items.length, 0)}件</span>
+        </p>
+      </CbiBand>
 
-      <nav aria-label="場面から選ぶ" className="flex flex-wrap gap-2">
-        {SECTIONS.map((s) => (
-          <a
-            key={s.id}
-            href={`#${s.id}`}
-            className="inline-flex min-h-11 items-center gap-1 rounded-full border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 hover:border-sky-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-          >
-            <span aria-hidden>{s.emoji}</span>
-            {s.title}
-          </a>
-        ))}
-      </nav>
-
-      {SECTIONS.map((s) => (
-        <section key={s.id} id={s.id} aria-labelledby={`${s.id}-h`} className="scroll-mt-4 space-y-2">
-          <h2 id={`${s.id}-h`} className="text-lg font-bold text-slate-900 dark:text-slate-50">
-            <span aria-hidden>{s.emoji} </span>
-            {s.title}
-          </h2>
-          <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">{s.lead}</p>
-          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {s.items.map((it) => (
-              <li key={it.path}>
-                <a
-                  href={`${CITY}${it.path}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex min-h-14 items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 hover:border-sky-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                >
-                  <span className="flex flex-col">
-                    <span className="text-sm font-semibold leading-snug">{it.label}</span>
-                    {it.note ? <span className="text-xs text-slate-500 dark:text-slate-400">{it.note}</span> : null}
-                  </span>
-                  <ArrowUpRight aria-label="新しいタブで開く" className="size-4 shrink-0 text-slate-400" />
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      <KurashiScenes sections={SECTIONS} city={CITY} />
 
       <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
         リンク先はすべて印西市の公式ページです（{CHECKED_AT}に確かめました）。金額・期限・必要な書類は変わることがあるので、必ず市のページで最新の内容を確かめてください。リンクが開かないときは、

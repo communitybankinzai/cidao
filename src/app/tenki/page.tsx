@@ -1,10 +1,21 @@
 import { PageShell } from '@/components/layout/PageShell'
-import { PageHeader } from '@/components/layout/PageHeader'
 import type { Metadata } from 'next'
-import { TenkiView } from './_components/TenkiView'
+import { CloudSun } from 'lucide-react'
+import { CbiBand } from '@/components/CbiBand'
+import { TenkiDetail, TenkiNow } from './_components/TenkiView'
 
 // 印西のてんき（2026-12-06・事業主決定）。ホームの「あったらいいな」の「てんき」から開く。
 // 天気は Open-Meteo を端末から直接読む（CiDAO のサーバーは使わない）。警報・避難の情報は扱わない（防災マップと気象庁へ案内する）。
+// 見た目（2026-12-06 事業主指示）：CBI の紺の帯の中に「いま」を大きく出し、帯の下に雨の棒と7日間。
+
+// 帯の「きょうのひとこと」（日替わり）。予報の数字は言わず、使い方とこつだけ
+const TIPS = [
+  '雨の確率が30％を超えたら、折りたたみのかさがあると安心です。',
+  '警報・注意報は、下のリンクから気象庁のページで確かめましょう。',
+  '予報は計算による目安です。出かける前にもう一度見ておきましょう。',
+  '7日間は横に動かせます。週末の予定を立てるときにどうぞ。',
+  '風が強い日は、自転車や洗濯物に気をつけましょう。',
+]
 
 export const metadata: Metadata = {
   title: '印西のてんき | CiDAO',
@@ -14,9 +25,11 @@ export const metadata: Metadata = {
 export default function TenkiPage() {
   return (
     <PageShell feature="help">
-      <PageHeader feature="help" title="印西のてんき" back={{ href: '/', label: 'ホーム' }} compact summary="出かける前に、雨の確率と気温をさっと確かめられます。" />
+      <CbiBand icon={CloudSun} eyebrow="CiDAO × CBI くらしの道具" title="印西のてんき" lead="出かける前に、雨の確率と気温をさっと確かめられます。" tips={TIPS}>
+        <TenkiNow />
+      </CbiBand>
 
-      <TenkiView />
+      <TenkiDetail />
 
       <div className="space-y-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
         <p>

@@ -1,14 +1,16 @@
 import { PageShell } from '@/components/layout/PageShell'
-import { PageHeader } from '@/components/layout/PageHeader'
 import type { Metadata } from 'next'
+import { MapPinned } from 'lucide-react'
+import { CbiBand } from '@/components/CbiBand'
 import { ShisetsuMap } from './_components/ShisetsuMap'
-import { SHISETSU_AS_OF } from '@/lib/shisetsu'
+import { SHISETSU_AS_OF, SHISETSU_CATS, countByCat } from '@/lib/shisetsu'
 
 // しせつマップ（2026-12-06・事業主決定）。ホームの「あったらいいな」の「しせつ」から開く。
 // 印西市のオープンデータ（市の施設・保育園・学童・文化財・オストメイトトイレ・駐輪場）と、
 // OpenStreetMap（公園・コンビニ・スーパー・郵便局/ATM・ガソリンスタンド・トイレ）を1枚の地図にまとめた。
 // データの作り直しは scripts/build-shisetsu.py。営業時間・料金は載せない（古い情報を見て行くと害になるため）。
 // ログインしていなくても見られる。サーバーの処理は使わない（静的なページ）。
+// 見た目（2026-12-06 事業主指示）：CBI の紺の帯＋地図が主役。帯の「ひとこと」は件数と使い方から日替わり。
 
 export const metadata: Metadata = {
   title: 'しせつマップ（印西市） | CiDAO',
@@ -16,15 +18,23 @@ export const metadata: Metadata = {
 }
 
 export default function ShisetsuPage() {
+  const counts = countByCat()
+  const total = SHISETSU_CATS.reduce((n, c) => n + counts[c.key], 0)
+  // 「きょうのひとこと」：種類ごとの件数（データから数える）と、使い方のこつ
+  const tips = [
+    ...SHISETSU_CATS.map((c) => `「${c.label}」は ${counts[c.key]}か所を地図に出せます。`),
+    '点を押すと、電話のボタンと道順が出ます。',
+    '「一覧で見る」を開くと、名前から選んで地図に出せます。',
+    '閉店・移転したお店が残っていることがあります。行く前に確かめましょう。',
+  ]
   return (
     <PageShell feature="help">
-      <PageHeader
-        feature="help"
-        title="しせつマップ（印西市）"
-        back={{ href: '/', label: 'ホーム' }}
-        compact
-        summary="さがしたい種類のアイコンを押すと、地図に点で出ます。点を押すと電話と道順が出ます。"
-      />
+      <CbiBand icon={MapPinned} eyebrow="CiDAO × CBI くらしの道具" title="しせつマップ" lead="さがしたい種類を選ぶと、地図に点で出ます。点を押すと電話と道順が出ます。" tips={tips}>
+        <p className="flex flex-wrap gap-1.5 text-xs">
+          <span className="rounded-full bg-white/15 px-2.5 py-1">{SHISETSU_CATS.length}種類</span>
+          <span className="rounded-full bg-white/15 px-2.5 py-1">あわせて {total}か所</span>
+        </p>
+      </CbiBand>
 
       <ShisetsuMap />
 

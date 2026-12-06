@@ -2,6 +2,7 @@
 
 // しせつマップ（2026-12-06）。種類を丸いアイコンで1つ選び、地図に色の点で出す。一覧は畳んでおく（画面をすっきりさせるため）。
 // 地図は病院マップと同じ Leaflet（CDN）＋国土地理院の標準地図。サーバーの処理は使わない（データは src/lib/shisetsu*.ts）。
+// 見た目（2026-12-06 事業主指示・CBI基調）：「市の施設／まちの便利」の切り替え＋横に流せるアイコンの帯で種類を選び、地図を主役にする。
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Backpack,
@@ -22,6 +23,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { SHISETSU_CATS, countByCat, shisetsuOf, type Shisetsu, type ShisetsuCatKey } from '@/lib/shisetsu'
+import { CBI_NAVY } from '@/components/CbiBand'
 
 const ICONS: Record<ShisetsuCatKey, LucideIcon> = {
   madoguchi: Landmark,
@@ -94,7 +96,7 @@ function popupHtml(s: Shisetsu): string {
   const digits = telDigits(s.tel)
   const tel =
     digits.length >= 10
-      ? `<a href="tel:${digits}" style="display:inline-block;margin-top:4px;padding:6px 10px;border-radius:8px;background:#0369a1;color:#fff;font-weight:700;text-decoration:none">📞 ${esc(s.tel)}</a>`
+      ? `<a href="tel:${digits}" style="display:inline-block;margin-top:4px;padding:6px 10px;border-radius:8px;background:#17324F;color:#fff;font-weight:700;text-decoration:none">📞 ${esc(s.tel)}</a>`
       : ''
   const go = `<a href="${mapsUrl(s)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin:4px 0 0 8px">道順</a>`
   const sub = s.sub ? `<div style="font-size:12px;color:#475569">${esc(s.sub)}</div>` : ''
@@ -112,6 +114,14 @@ export function ShisetsuMap() {
   const counts = useMemo(() => countByCat(), [])
   const list = useMemo(() => shisetsuOf(cat), [cat])
   const meta = SHISETSU_CATS.find((c) => c.key === cat)!
+  const group = meta.group
+  // グループを切り替えたら、そのグループで最後に選んでいた種類に戻す
+  const [lastByGroup, setLastByGroup] = useState<Record<'city' | 'town', ShisetsuCatKey>>({ city: 'madoguchi', town: 'park' })
+  function pick(k: ShisetsuCatKey) {
+    const g = SHISETSU_CATS.find((c) => c.key === k)!.group
+    setLastByGroup((m) => ({ ...m, [g]: k }))
+    setCat(k)
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -173,52 +183,76 @@ export function ShisetsuMap() {
   ] as const
 
   return (
-    <div className="space-y-4">
-      {groups.map((g) => (
-        <div key={g.key} className="space-y-1.5">
-          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{g.title}</p>
-          <div className="grid grid-cols-5 gap-1" role="group" aria-label={`${g.title}の種類を選ぶ`}>
-            {SHISETSU_CATS.filter((c) => c.group === g.key).map((c) => {
+    <div className="space-y-3">
+      <div className="space-y-2">
+        <div role="tablist" aria-label="さがす範囲" className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800">
+          {groups.map((g) => {
+            const on = g.key === group
+            const n = SHISETSU_CATS.filter((c) => c.group === g.key).reduce((t, c) => t + counts[c.key], 0)
+            return (
+              <button
+                key={g.key}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                data-instant="true"
+                onClick={() => setCat(lastByGroup[g.key])}
+                className={`min-h-11 rounded-xl text-sm font-bold transition ${on ? 'text-white shadow-sm dark:ring-2 dark:ring-sky-400/70' : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'}`}
+                style={on ? { background: CBI_NAVY } : undefined}
+              >
+                {g.title}
+                <span className={`ml-1 text-xs font-normal ${on ? 'text-white/75' : 'text-slate-500 dark:text-slate-400'}`}>{n}件</span>
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="-mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+          <ul className="flex w-max gap-2" role="group" aria-label={`${groups.find((g) => g.key === group)!.title}の種類を選ぶ`}>
+            {SHISETSU_CATS.filter((c) => c.group === group).map((c) => {
               const Icon = ICONS[c.key]
               const on = c.key === cat
               return (
-                <button
-                  key={c.key}
-                  type="button"
-                  data-instant="true"
-                  aria-pressed={on}
-                  aria-label={`${c.label}（${counts[c.key]}件）`}
-                  onClick={() => setCat(c.key)}
-                  className="flex flex-col items-center gap-1 rounded-xl py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
-                >
-                  <span
-                    className="flex size-11 items-center justify-center rounded-full border-[1.5px] transition"
-                    style={on ? { background: c.color, borderColor: c.color, color: '#fff' } : { borderColor: c.color, color: c.color }}
+                <li key={c.key}>
+                  <button
+                    type="button"
+                    data-instant="true"
+                    aria-pressed={on}
+                    aria-label={`${c.label}（${counts[c.key]}件）`}
+                    onClick={() => pick(c.key)}
+                    className={`flex min-h-11 items-center gap-1.5 rounded-full border py-1.5 pr-3.5 pl-1.5 text-sm font-semibold whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 ${
+                      on ? 'border-transparent text-white shadow-sm dark:ring-2 dark:ring-sky-400/70' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                    }`}
+                    style={on ? { background: CBI_NAVY } : undefined}
                   >
-                    <Icon aria-hidden className="size-5" strokeWidth={1.75} />
-                  </span>
-                  <span className={`text-[11px] leading-tight ${on ? 'font-bold text-slate-900 dark:text-slate-50' : 'text-slate-600 dark:text-slate-300'}`}>{c.short}</span>
-                </button>
+                    <span aria-hidden className="flex size-8 items-center justify-center rounded-full" style={{ background: c.color, color: '#fff' }}>
+                      <Icon className="size-4" strokeWidth={2} />
+                    </span>
+                    {c.short}
+                    <span className={`text-xs font-normal tabular-nums ${on ? 'text-white/75' : 'text-slate-400'}`}>{counts[c.key]}</span>
+                  </button>
+                </li>
               )
             })}
-          </div>
+          </ul>
         </div>
-      ))}
+      </div>
 
       <div>
-        <p className="mb-1.5 text-sm font-bold text-slate-900 dark:text-slate-50">
+        <p className="mb-1.5 flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
+          <span aria-hidden className="size-3 rounded-full ring-2 ring-white dark:ring-slate-950" style={{ background: meta.color }} />
           {meta.label}
-          <span className="ml-1 text-xs font-normal text-slate-500 dark:text-slate-400">{list.length}件・点を押すとくわしく出ます</span>
+          <span className="text-xs font-normal text-slate-500 dark:text-slate-400">{list.length}件・点を押すとくわしく出ます</span>
         </p>
         {mapError ? (
           <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{mapError}</p>
         ) : (
           // isolate：Leaflet の点（z-index 400 台）が画面下の固定メニューの上に出ないよう、重なり順を地図の中に閉じ込める
-          <div ref={mapEl} className="isolate h-[55vh] min-h-72 w-full overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700" />
+          <div ref={mapEl} className="isolate h-[60vh] min-h-80 w-full overflow-hidden rounded-3xl border-4 shadow-sm" style={{ borderColor: CBI_NAVY }} />
         )}
       </div>
 
-      <details className="rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-950">
+      <details className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-950">
         <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-semibold text-slate-800 dark:text-slate-100">一覧で見る（{list.length}件）</summary>
         <ul className="divide-y divide-slate-100 dark:divide-slate-800">
           {list.map((s) => (
