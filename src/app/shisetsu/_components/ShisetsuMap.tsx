@@ -10,19 +10,33 @@ import {
   Bike,
   Blocks,
   Baby,
+  Car,
+  Dumbbell,
   Fuel,
+  GraduationCap,
+  HandHeart,
   HeartHandshake,
+  Hospital,
   Landmark,
   Library,
+  ParkingSquare,
+  Pill,
   School,
+  Scissors,
   ScrollText,
+  ShieldCheck,
+  ShoppingBag,
   ShoppingCart,
+  Smile,
+  Sprout,
   Store,
   Toilet,
+  TreePine,
   Trees,
+  Utensils,
   type LucideIcon,
 } from 'lucide-react'
-import { SHISETSU_CATS, countByCat, shisetsuOf, type Shisetsu, type ShisetsuCatKey } from '@/lib/shisetsu'
+import { SHISETSU_CATS, countByCat, moreLabel, shisetsuOf, type Shisetsu, type ShisetsuCatKey, type ShisetsuGroup } from '@/lib/shisetsu'
 import { CBI_NAVY } from '@/components/CbiBand'
 
 const ICONS: Record<ShisetsuCatKey, LucideIcon> = {
@@ -35,11 +49,25 @@ const ICONS: Record<ShisetsuCatKey, LucideIcon> = {
   fukushi: HeartHandshake,
   bunkazai: ScrollText,
   churin: Bike,
+  koban: ShieldCheck,
+  iryo: Hospital,
+  shika: Smile,
+  yakkyoku: Pill,
+  kaigo: HandHeart,
   park: Trees,
+  gourmet: Utensils,
   conveni: Store,
   super: ShoppingCart,
+  chokubai: Sprout,
+  kaimono: ShoppingBag,
+  biyo: Scissors,
+  juku: GraduationCap,
+  sports: Dumbbell,
+  jisha: TreePine,
   atm: Banknote,
   fuel: Fuel,
+  car: Car,
+  parking: ParkingSquare,
   toilet: Toilet,
 }
 
@@ -101,8 +129,12 @@ function popupHtml(s: Shisetsu): string {
   const go = `<a href="${mapsUrl(s)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin:4px 0 0 8px">道順</a>`
   const sub = s.sub ? `<div style="font-size:12px;color:#475569">${esc(s.sub)}</div>` : ''
   const addr = s.addr ? `<div style="font-size:12px;color:#475569">${esc(s.addr)}</div>` : ''
-  const src = `<div style="font-size:10px;color:#94a3b8;margin-top:4px">${s.src === 'city' ? '印西市オープンデータ' : '© OpenStreetMap contributors'}</div>`
-  return `<div style="min-width:180px;max-width:240px"><div style="font-weight:700;font-size:14px">${esc(s.name)}</div>${sub}${addr}<div>${tel}${go}</div>${src}</div>`
+  // くわしく見る先：病院マップ（同じ CiDAO の中）・食レポマップ／お店のホームページ（新しいタブ）
+  const more = s.url
+    ? `<div style="margin-top:4px"><a href="${esc(s.url)}"${s.url.startsWith('/') ? '' : ' target="_blank" rel="noopener noreferrer"'}>${esc(moreLabel(s))}</a></div>`
+    : ''
+  const src = `<div style="font-size:10px;color:#94a3b8;margin-top:4px">${esc(s.credit)}</div>`
+  return `<div style="min-width:180px;max-width:240px"><div style="font-weight:700;font-size:14px">${esc(s.name)}</div>${sub}${addr}<div>${tel}${go}</div>${more}${src}</div>`
 }
 
 export function ShisetsuMap() {
@@ -116,7 +148,7 @@ export function ShisetsuMap() {
   const meta = SHISETSU_CATS.find((c) => c.key === cat)!
   const group = meta.group
   // グループを切り替えたら、そのグループで最後に選んでいた種類に戻す
-  const [lastByGroup, setLastByGroup] = useState<Record<'city' | 'town', ShisetsuCatKey>>({ city: 'madoguchi', town: 'park' })
+  const [lastByGroup, setLastByGroup] = useState<Record<ShisetsuGroup, ShisetsuCatKey>>({ city: 'madoguchi', health: 'iryo', town: 'park' })
   function pick(k: ShisetsuCatKey) {
     const g = SHISETSU_CATS.find((c) => c.key === k)!.group
     setLastByGroup((m) => ({ ...m, [g]: k }))
@@ -179,13 +211,14 @@ export function ShisetsuMap() {
 
   const groups = [
     { key: 'city', title: '市の施設' },
-    { key: 'town', title: 'まちの便利' },
+    { key: 'health', title: '医療・介護' },
+    { key: 'town', title: 'まちのお店' },
   ] as const
 
   return (
     <div className="space-y-3">
       <div className="space-y-2">
-        <div role="tablist" aria-label="さがす範囲" className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800">
+        <div role="tablist" aria-label="さがす範囲" className="grid grid-cols-3 gap-1 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800">
           {groups.map((g) => {
             const on = g.key === group
             const n = SHISETSU_CATS.filter((c) => c.group === g.key).reduce((t, c) => t + counts[c.key], 0)
