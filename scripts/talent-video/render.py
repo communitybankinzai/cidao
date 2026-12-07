@@ -153,10 +153,16 @@ def best_cut(s, n):
             score -= 100
         elif hc == tc and hc in ('katakana', 'latin'):
             score -= 100                  # カタカナ語・英単語の途中
+        elif tail in 'おご' and p + 1 < len(s) and char_class(s[p + 1]) == 'kanji' and hc != 'kanji':
+            score += 2                    # 「発信する｜お手伝い」：「お・ご」で始まる語の手前は、語の切れ目
         elif hc == 'hiragana' and tc == 'hiragana' and (head not in CASE_PARTICLES or ambiguous):
             score -= 8                    # 「活か｜した」のような語の途中
+        elif head in 'おご' and tc == 'kanji' and (p < 2 or char_class(s[p - 2]) != 'kanji'):
+            score -= 12                   # 「お｜手伝い」「ご｜相談」のように、頭の「お・ご」を切り離さない（2026-12-07）
         elif hc == 'kanji' and tc == 'hiragana':
             score -= 6                    # 送り仮名を切り離さない
+        elif hc == 'kanji' and tc == 'kanji' and re.search(r'(?:^|[^一-龥々])[おご][一-龥々]+$', s[:p]):
+            score -= 10                   # 「お手｜伝い」：「お・ご」で始まる語の途中（2026-12-07）
         elif hc == 'kanji' and tc == 'kanji':
             score -= 3                    # 「通｜訳」のような熟語の途中
         if head in '、。！？':
@@ -271,6 +277,14 @@ def bad_breaks(groups):
             if line[0] in NO_LINE_START or line[0] in PARTICLES:
                 n += 1
             elif char_class(line[0]) in ('katakana', 'latin') and char_class(prev[-1]) == char_class(line[0]):
+                n += 1
+            # 2026-12-07：「さんで／す。」「気／軽に」のように1文字だけの行と、
+            # 「ゆるいつ／ながり」のようにひらがなの語の途中で割ったものも数える（文字を小さくして1行に収める）
+            elif len(line.rstrip('、。！？')) <= 1 or len(prev) <= 1:
+                n += 1
+            elif char_class(line[0]) == 'kanji' and re.search(r'(?:^|[^一-龥々])[おご][一-龥々]+$', prev):
+                n += 1
+            elif (char_class(prev[-1]) == 'hiragana' and char_class(line[0]) == 'hiragana' and prev[-1] not in CASE_PARTICLES | set('もや') and not (line[0] in 'おご' and len(line) > 1 and char_class(line[1]) == 'kanji')):
                 n += 1
     return n
 
