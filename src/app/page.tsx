@@ -202,8 +202,8 @@ export default async function Home() {
         <RoundRow label="「あったらいいな」を形にした実例">
           {/* 3Dマップ（CBI サイトの3Dワールド）。CiDAO の外なので新しいタブで開く */}
           <RoundLink href={METAVERSE_URL} icon={MapIcon} label="3Dマップ" color="blue" external track="3dmap" />
-          {/* 食レポマップ（CBI サイト・2026-11-13）。名前は事業主の希望で短く「ぐるめ」 */}
-          <RoundLink href={GOURMET_MAP_URL} icon={Utensils} label="ぐるめ" color="rose" external track="gourmet" />
+          {/* 食レポマップ（CBI サイト・2026-11-13）。名前は事業主の希望で短く「ぐるめ」→2026-12-07 代表の案で「グルメ」 */}
+          <RoundLink href={GOURMET_MAP_URL} icon={Utensils} label="グルメ" color="rose" external track="gourmet" />
           {/* 防災マップ（CBI サイト・2026-11-13）。事業主の指示で「ぐるめ」の後ろ（防災は主役ではない） */}
           <RoundLink href={DISASTER_MAP_URL} icon={ShieldAlert} label="防災" color="yellow" external track="bousai" />
           {/* 病院マップ（2026-11-23）。休日に病院を探して困る人のため */}
@@ -213,9 +213,9 @@ export default async function Home() {
           {/* 暮らしの手続き案内（2026-12-06・事業主決定C）。転入・子育て・助成・ごみの市の公式ページへの入口 */}
           <RoundLink href="/kurashi" icon={ClipboardList} label="くらし" color="sky" track="kurashi" />
           {/* しせつマップ（2026-12-06）。印西市オープンデータ＋OpenStreetMap の施設を種類のアイコンで切り替えて地図に出す */}
-          <RoundLink href="/shisetsu" icon={MapPinned} label="しせつ" color="emerald" track="shisetsu" />
+          <RoundLink href="/shisetsu" icon={MapPinned} label="施設" color="emerald" track="shisetsu" />
           {/* 印西のてんき（2026-12-06）。Open-Meteo の今・12時間の雨・7日間 */}
-          <RoundLink href="/tenki" icon={CloudSun} label="てんき" color="orange" track="tenki" />
+          <RoundLink href="/tenki" icon={CloudSun} label="天気" color="orange" track="tenki" />
         </RoundRow>
         {/* 実例を見た人を、次の「あったらいいな」の提案へつなぐ（2026-11-23 事業主決定）。未ログインはログイン後に投稿画面へ */}
         <Link

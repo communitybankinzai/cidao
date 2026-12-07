@@ -18,14 +18,14 @@ const TIPS = [
 ]
 
 export const metadata: Metadata = {
-  title: '印西のてんき | CiDAO',
+  title: '印西の天気 | CiDAO',
   description: '印西市のいまの天気、この先12時間の雨の確率、7日間の予報。',
 }
 
 export default function TenkiPage() {
   return (
     <PageShell feature="help">
-      <CbiBand icon={CloudSun} eyebrow="CiDAO × CBI くらしの道具" title="印西のてんき" lead="出かける前に、雨の確率と気温をさっと確かめられます。" tips={TIPS}>
+      <CbiBand icon={CloudSun} eyebrow="CiDAO × CBI くらしの道具" title="印西の天気" lead="出かける前に、雨の確率と気温をさっと確かめられます。" tips={TIPS}>
         <TenkiNow />
       </CbiBand>
 

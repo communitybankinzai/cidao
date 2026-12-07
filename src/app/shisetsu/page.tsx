@@ -13,7 +13,7 @@ import { SHISETSU_AS_OF, SHISETSU_CATS, countByCat } from '@/lib/shisetsu'
 // 見た目（2026-12-06 事業主指示）：CBI の紺の帯＋地図が主役。帯の「ひとこと」は件数と使い方から日替わり。
 
 export const metadata: Metadata = {
-  title: 'しせつマップ（印西市） | CiDAO',
+  title: '施設マップ（印西市） | CiDAO',
   description: '印西市の市役所・保育園・学童・図書館・公園・コンビニなどを、種類を選んで地図でさがせます。',
 }
 
@@ -29,7 +29,7 @@ export default function ShisetsuPage() {
   ]
   return (
     <PageShell feature="help">
-      <CbiBand icon={MapPinned} eyebrow="CiDAO × CBI くらしの道具" title="しせつマップ" lead="さがしたい種類を選ぶと、地図に点で出ます。点を押すと電話と道順が出ます。" tips={tips}>
+      <CbiBand icon={MapPinned} eyebrow="CiDAO × CBI くらしの道具" title="施設マップ" lead="さがしたい種類を選ぶと、地図に点で出ます。点を押すと電話と道順が出ます。" tips={tips}>
         <p className="flex flex-wrap gap-1.5 text-xs">
           <span className="rounded-full bg-white/15 px-2.5 py-1">{SHISETSU_CATS.length}種類</span>
           <span className="rounded-full bg-white/15 px-2.5 py-1">あわせて {total}か所</span>
