@@ -1,8 +1,9 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import Link from 'next/link'
-import { ArrowUpRight, Bell, TriangleAlert } from 'lucide-react'
+import { ArrowUpRight, TriangleAlert } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { GomiHomeTown, type GomiAccount } from './GomiHomeTown'
 import { CBI_NAVY } from '@/components/CbiBand'
 import {
   GOMI_APP_URL,
@@ -46,6 +47,7 @@ export function GomiPicker() {
   const [town, setTown] = useState<string>('')
   const [query, setQuery] = useState('')
   const [days, setDays] = useState<{ today: YMD; tomorrow: YMD } | null>(null)
+  const [account, setAccount] = useState<GomiAccount | null>(null)
 
   useEffect(() => {
     const saved = window.localStorage.getItem(STORE_KEY)
@@ -53,6 +55,24 @@ export function GomiPicker() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (isGomiTown(saved)) setTown(saved)
     setDays({ today: jstDate(0), tomorrow: jstDate(1) })
+
+    // ログインしていれば、マイページと同じ「わが家の町名」を読む（Cookie のセッションで Supabase を直接読む。Vercel は通らない）。
+    // 登録した町名があれば、それを最初に出す（マイページとごみの日のページのどちらで変えても同じ値）
+    let disposed = false
+    void (async () => {
+      const sb = createClient()
+      const { data: { session } } = await sb.auth.getSession()
+      if (disposed) return
+      if (!session) return setAccount({ loggedIn: false })
+      const { data } = await sb.from('member_residence').select('town, gomi_notify').eq('member_id', session.user.id).maybeSingle()
+      if (disposed) return
+      const home = isGomiTown(data?.town) ? data.town : ''
+      setAccount({ loggedIn: true, town: home, notify: data?.gomi_notify === true })
+      if (home) setTown(home)
+    })()
+    return () => {
+      disposed = true
+    }
   }, [])
 
   function choose(t: string) {
@@ -203,13 +223,14 @@ export function GomiPicker() {
             <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">祝日もふだんどおり収集します。「第2・第4」は、その月の2回目・4回目のその曜日です。</p>
           </section>
 
-          <Link
-            href="/me#gomi-notify"
-            className="flex min-h-12 items-center gap-2 rounded-2xl border border-dashed border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:border-slate-500 dark:border-slate-700 dark:text-slate-200"
-          >
-            <Bell aria-hidden className="size-4" />
-            前の日にお知らせを受け取る（マイページで町名を登録）
-          </Link>
+          <GomiHomeTown
+            town={town}
+            account={account}
+            onSaved={(next) => {
+              setAccount({ loggedIn: true, town: next.town, notify: next.notify })
+              if (next.town) window.localStorage.setItem(STORE_KEY, next.town)
+            }}
+          />
         </>
       )}
 
