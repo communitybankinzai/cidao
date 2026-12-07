@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { savePushSubscription, deletePushSubscription } from '@/app/notifications/actions'
+import { LoginHandoffPanel } from '@/components/LoginHandoffPanel'
 
 /**
  * VAPID公開鍵（base64url）を Uint8Array に変換する。
@@ -179,17 +180,11 @@ export function PushToggle({
           </Button>
         )}
       </div>
-      {supported === false && (
-        <p className="text-[11px] text-amber-700 dark:text-amber-300">
-          このブラウザはプッシュ通知に対応していません。
-          {isIosBrowser && 'iPhoneでは、共有メニューから「ホーム画面に追加」して、そのアイコンから開くと有効化できます。'}
-        </p>
+      {supported === false && !isIosBrowser && (
+        <p className="text-[11px] text-amber-700 dark:text-amber-300">このブラウザはプッシュ通知に対応していません。</p>
       )}
-      {supported && isIosBrowser && !subscribed && (
-        <p className="text-[11px] text-slate-500">
-          ※ iPhoneの場合は、共有メニュー →「ホーム画面に追加」→ 追加したアイコンから開いてボタンを押してください
-        </p>
-      )}
+      {/* iPhone の Safari：ホーム画面の CiDAO へ、LINE のパスワードなしで移る手順と引き継ぎの番号（2026-12-07） */}
+      {isIosBrowser && !subscribed && <LoginHandoffPanel />}
       {error && <p className="text-[11px] text-rose-600">{error}</p>}
     </section>
   )

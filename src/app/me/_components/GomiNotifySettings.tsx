@@ -117,6 +117,15 @@ export default function GomiNotifySettings({
         ) : null}
       </p>
 
+      {/* 2026-12-07 事業主：「マイページで見つけられなかった」。スマホを鳴らす設定（2つ上の欄）へ飛べるようにする */}
+      {notify && (
+        <p className="pl-7 text-xs">
+          <a href="#push" className="text-sky-700 underline dark:text-sky-300">
+            スマホでも鳴らす設定へ（iPhoneはLINEのパスワードなしで移れます）↑
+          </a>
+        </p>
+      )}
+
       <p className="text-[11px] leading-relaxed text-slate-500">
         町名は、あなたと運営の管理者だけが見られます。投票の地域別の集計（市の収集区域ごと・5人未満の区域はまとめて表示）にも使いますが、だれがどう投票したかは出しません。
       </p>

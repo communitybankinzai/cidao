@@ -71,6 +71,14 @@ export function GomiHomeTown({
               <span className="block text-[11px] text-slate-500">ベル🔔とスマホ（プッシュ許可時）にお知らせします。出せるごみが無い日は届きません</span>
             </span>
           </label>
+          {/* 2026-12-07 事業主：スマホを鳴らす設定がマイページで見つけられなかった。iPhone は番号でホーム画面の CiDAO へ移れる */}
+          {account.notify && (
+            <p className="pl-6 text-xs">
+              <Link href="/me#push" className="text-sky-700 underline dark:text-sky-300">
+                スマホでも鳴らす設定へ（iPhoneはLINEのパスワードなしで移れます）
+              </Link>
+            </p>
+          )}
         </>
       ) : (
         <>

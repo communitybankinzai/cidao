@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
+import { HandoffCodeForm } from './_components/HandoffCodeForm'
 import { SIGNUP_SOURCE_COOKIE, SIGNUP_SOURCE_MAX_AGE, buildSignupSource } from '@/lib/signup-source'
 
 // LINEログイン一本化（仕様書 v2.1、2026-07-20）
@@ -70,6 +71,20 @@ export default function LoginPage() {
     const ua = navigator.userAgent || ''
     if (/\bLine\//i.test(ua)) {
       setInAppBrowser(true)
+    }
+  }, [])
+
+  // ホーム画面に追加した CiDAO（standalone）は Safari とログインが別。LINE のパスワードを聞かれて先へ進めない人が多いので、
+  // 「番号でログイン」を LINE ログインより前に大きく出す（2026-12-07 事業主決定A）
+  const [standalone, setStandalone] = useState(false)
+  useEffect(() => {
+    const sa =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      ('standalone' in navigator && (navigator as { standalone?: boolean }).standalone === true)
+    if (sa) {
+      // 起動のしかたは描いた後にしか分からない（サーバーとずれないように effect で入れる）
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setStandalone(true)
     }
   }, [])
 
@@ -173,6 +188,7 @@ export default function LoginPage() {
               <p className="text-xs text-emerald-900 dark:text-emerald-100">{notice}</p>
             </div>
           )}
+          {standalone && <HandoffCodeForm key="standalone" prominent />}
           <div className="rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 p-4 space-y-2">
             <p className="text-sm font-bold text-slate-900 dark:text-slate-100 text-center">
               <span className="whitespace-nowrap">参加のお約束（4つの基本）</span>
@@ -233,6 +249,7 @@ export default function LoginPage() {
             LINE の画面で4けたの数字が出たら、スマホの LINE アプリを開いて、その数字を入れてください（LINE の本人確認です）。
             <Link href="/help/faq#line-4digits" className="ml-1 text-blue-600 hover:underline">くわしく見る</Link>
           </p>
+          {!standalone && <HandoffCodeForm key="browser" prominent={false} />}
 
           <details className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3">
             <summary className="text-xs font-semibold text-slate-900 dark:text-slate-100 cursor-pointer">

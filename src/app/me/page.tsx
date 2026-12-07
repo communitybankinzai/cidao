@@ -47,7 +47,7 @@ const TIER_LABEL: Record<string, { label: string | null; weight_citizen: string;
 export default async function MyPage({
   searchParams,
 }: {
-  searchParams: Promise<{ updated?: string }>
+  searchParams: Promise<{ updated?: string; handoff?: string }>
 }) {
   const sp = await searchParams
   const supabase = await createClient()
@@ -323,8 +323,15 @@ export default async function MyPage({
           </Link>
         </section>
 
-        {/* プッシュ通知設定 */}
-        <PushToggle />
+        {/* プッシュ通知設定（id="push"：ごみの日の欄・番号でログインした直後に、ここへ飛ばす） */}
+        <div id="push" className="scroll-mt-20 space-y-2">
+          {sp.handoff === '1' && (
+            <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
+              ✓ ホーム画面のCiDAOに移りました。続けて、下の「通知を受け取る」を押し、「許可」を選んでください。
+            </p>
+          )}
+          <PushToggle />
+        </div>
         <p className="text-xs text-slate-500 -mt-4 px-1">
           📲 <Link href="/install" className="underline hover:text-slate-700 dark:hover:text-slate-300">
             スマホのホーム画面に追加してアプリとして使う方法

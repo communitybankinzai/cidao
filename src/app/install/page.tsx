@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { PushHowtoVideo } from '@/components/PushHowtoVideo'
+import { LoginHandoffPanel } from '@/components/LoginHandoffPanel'
 import { canPromptInstall, promptInstall, subscribeInstallPrompt, wasInstalled } from '@/lib/install-prompt'
 import { trackInstall } from '@/lib/install-track'
 import { detectDevice, externalBrowserUrl } from '@/lib/install-nudge'
@@ -168,6 +169,14 @@ export default function InstallPage() {
           </Step>
           <Step n={4}>
             右上の <Kbd>追加</Kbd> をタップ → ホーム画面にCiDAOのアイコンが現れます
+          </Step>
+          {/* 2026-12-07：ホーム画面のCiDAOは Safari とログインが別。LINE のパスワードを忘れて進めない人が多いので、番号で移れるようにした */}
+          <Step n={5}>
+            アイコンから開くとログインの画面になります。LINEのパスワードは使わず、<Kbd>番号でログイン</Kbd> に、下で出した番号を入れます
+            <span className="block text-xs text-slate-500 mt-0.5">※ 番号は、このページを Safari でログインしたまま開いて出します（30分・1回だけ使えます）</span>
+            <div className="mt-2">
+              <LoginHandoffPanel showSteps={false} />
+            </div>
           </Step>
         </ol>
       </details>
