@@ -3,10 +3,11 @@
 //   ・印西市「印西市内の医療機関」（令和8年8月1日現在）＝名前・電話・所在地・診療科。市のホームページでの公開に医療機関が了解したものだけが載っている
 //   ・厚生労働省「医療情報ネット」のオープンデータ（2026年6月1日時点・CC BY 4.0）＝位置・公式サイト
 //   ・位置が国のデータに無いものは、同じ建物の医療機関の位置か、国土地理院の住所検索で補った（approx＝丁目までしか分からず、おおよその位置）
-// 診療時間は載せない（変わりやすく、古い時間を見て行くと閉まっていることがあるため）。土曜午後・日曜・祝日の印だけ、市の一覧のとおりに載せる（2026-11-23 事業主指示）。歯科は 2026-11-23 に足した（位置・公式サイト・診療科は国の歯科診療所のデータ）。
+// 診療時間は 2026-12-07 から載せる（事業主決定A）。国の医療情報ネットの時間を hospital-hours.ts に置き、時点と「行く前に電話か公式サイトで確かめて」を必ず添える（変わりやすく、古い時間を見て行くと閉まっていることがあるため）。土曜午後・日曜・祝日の印は、従来どおり市の一覧のとおり。
 // 直すとき：市の一覧が新しくなったら HOSPITALS_AS_OF を変え、名前・電話・所在地を照らし合わせる。作り直しの道具は C:/Temp/oneoff/iryo/build.py・build_dental.py（控え）。
 
 import { isJapaneseHoliday, jstParts } from '@/lib/jp-holidays'
+import { HOSPITAL_HOURS, type HospitalHoursGroup } from '@/lib/hospital-hours'
 
 export const HOSPITALS_AS_OF = '2026年8月1日'
 export const HOSPITALS_CITY_URL = 'https://www.city.inzai.lg.jp/0000021700.html'
@@ -273,4 +274,32 @@ export function matchesHospitalFilter(h: Hospital, key: string): boolean {
   // 「内科」は「心療内科」だけの所を除く（からだの内科を探す人のため）
   if (key === 'naika') return h.dept.some((d) => d.includes('内科') && !d.includes('心療内科'))
   return h.dept.some((d) => f.words.some((w) => d.includes(w)))
+}
+
+// 診療科を言葉で探す（2026-12-07 事業主決定A。ボタンに無い「形成外科」「美容皮膚科」なども探せるように）。
+// 書き方の揺れ（全角・半角、皮フ／皮膚、耳鼻いんこう／耳鼻咽喉、末尾の「科」の有無）をそろえて、診療科の名前に含まれるかで見る。
+export function normalizeDeptWord(s: string): string {
+  return s
+    .normalize('NFKC')
+    .replace(/\s/g, '')
+    .replace(/皮フ/g, '皮膚')
+    .replace(/いんこう/g, '咽喉')
+    .replace(/科$/, '')
+}
+
+/** h の診療科（市の一覧と、国のデータの診療時間の診療科）のどれかに word が含まれるか。空なら true */
+export function matchesHospitalDept(h: Hospital, word: string): boolean {
+  const w = normalizeDeptWord(word)
+  if (!w) return true
+  const depts = [...h.dept, ...(HOSPITAL_HOURS[h.id] ?? []).flatMap((g) => g.d)]
+  return depts.some((d) => normalizeDeptWord(d).includes(w))
+}
+
+/** h の診療時間の組。word に合う診療科の組を先に並べる（形成外科で探したら、形成外科の時間を先に見せる） */
+export function hospitalHoursFor(h: Hospital, word = ''): HospitalHoursGroup[] {
+  const groups = HOSPITAL_HOURS[h.id] ?? []
+  const w = normalizeDeptWord(word)
+  if (!w) return groups
+  const hit = (g: HospitalHoursGroup) => g.d.some((d) => normalizeDeptWord(d).includes(w))
+  return [...groups.filter(hit), ...groups.filter((g) => !hit(g))]
 }

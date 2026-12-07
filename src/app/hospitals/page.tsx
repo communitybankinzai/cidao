@@ -3,6 +3,7 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import type { Metadata } from 'next'
 import { HospitalMap } from './_components/HospitalMap'
 import { HOSPITALS, HOSPITALS_AS_OF, HOSPITALS_CITY_URL, HOSPITALS_EMERGENCY_URL, HOSPITALS_MHLW_URL } from '@/lib/hospitals'
+import { HOSPITAL_HOURS_AS_OF } from '@/lib/hospital-hours'
 
 // 病院マップ（2026-11-23）。休日に病院を探して困っている人を見かけた、という声から作った。
 // 印西市には「今日の当番医」の表が無く、市の案内は「先に電話」。そこで、上に電話の案内を固定し、下に医療機関の地図と一覧を置く。
@@ -101,7 +102,7 @@ export default function HospitalsPage() {
           地図と一覧でさがす（医科{HOSPITALS.length - dentalCount}件・歯科{dentalCount}件）
         </h2>
         <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-          「土曜午後も診療」「日曜も診療」「祝日も診療」の印は、市の一覧（{HOSPITALS_AS_OF}現在）のとおりに付けています。「要確認」は、日や週によって違う所です。診療の時間は載せていません。診療日は急に変わることがあるので、受診の前に、必ず電話か公式サイトで確かめてください。
+          「土曜午後も診療」「日曜も診療」「祝日も診療」の印は、市の一覧（{HOSPITALS_AS_OF}現在）のとおりに付けています。「要確認」は、日や週によって違う所です。各院の「🕘 診療時間」は、国の「医療情報ネット」（{HOSPITAL_HOURS_AS_OF}時点）の時間です。時間や診療日は急に変わることがあるので、受診の前に、必ず電話か公式サイトで確かめてください。
         </p>
         <HospitalMap />
       </section>
@@ -119,7 +120,7 @@ export default function HospitalsPage() {
             （{HOSPITALS_AS_OF}現在）。市のホームページでの公開に、医療機関が了解したものが載っています。休診日は、市の一覧をご覧ください。
           </li>
           <li>
-            位置・公式サイト・歯科の診療科と、市の一覧に無い{HOSPITALS.length - cityCount}件：厚生労働省
+            位置・公式サイト・診療時間・歯科の診療科と、市の一覧に無い{HOSPITALS.length - cityCount}件：厚生労働省
             <a href={HOSPITALS_MHLW_URL} target="_blank" rel="noopener noreferrer" className="mx-1 text-blue-600 hover:underline">
               「医療情報ネット」のオープンデータ
             </a>

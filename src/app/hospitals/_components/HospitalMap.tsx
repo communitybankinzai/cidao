@@ -11,12 +11,15 @@ import {
   HOSPITAL_FILTERS,
   HOSPITAL_OPEN_MARKS,
   autoHospitalDay,
+  hospitalHoursFor,
   matchesHospitalDay,
+  matchesHospitalDept,
   matchesHospitalFilter,
   sortHospitalsForDay,
   type Hospital,
   type HospitalDayKey,
 } from '@/lib/hospitals'
+import { HOSPITAL_HOURS_AS_OF, HOSPITAL_HOURS_DAYS } from '@/lib/hospital-hours'
 
 // 土曜午後・日曜・祝日の印を言葉にする（市の一覧の ●＝診療、▲＝要確認）
 function openLabels(h: Hospital): { text: string; sure: boolean }[] {
@@ -103,8 +106,50 @@ const autoDayNow = (): HospitalDayKey | 'all' => autoHospitalDay(new Date())
 const autoDayOnServer = (): HospitalDayKey | 'all' => 'all'
 const AUTO_DAY_WORD: Record<HospitalDayKey, string> = { sun: '日曜', hol: '祝日', satPm: '土曜の午後' }
 
+// 診療時間（2026-12-07 事業主決定A）。国のデータの時点と「行く前に確かめて」を必ず添える。
+// 診療科で時間割が違う所は、組ごとに出す（多い所は3組まで。探している診療科の組を先に）
+function HoursBlock({ h, word }: { h: Hospital; word: string }) {
+  const groups = hospitalHoursFor(h, word)
+  if (groups.length === 0) {
+    return <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">診療時間は国のデータにありません。電話か公式サイトで確かめてください。</p>
+  }
+  const shownGroups = groups.slice(0, 3)
+  return (
+    <details className="mt-1 rounded-md bg-slate-50 px-2 py-1 dark:bg-slate-800/60">
+      <summary className="cursor-pointer text-sm font-medium text-slate-700 dark:text-slate-200">🕘 診療時間（{HOSPITAL_HOURS_AS_OF}時点）</summary>
+      <div className="mt-1 space-y-2">
+        {shownGroups.map((g) => (
+          <div key={g.d.join('・')}>
+            {groups.length > 1 ? <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{g.d.join('・')}</p> : null}
+            <table className="text-xs text-slate-700 dark:text-slate-200">
+              <tbody>
+                {HOSPITAL_HOURS_DAYS.map((d, i) => (
+                  <tr key={d}>
+                    <th scope="row" className="w-6 pr-2 text-left font-medium text-slate-500 dark:text-slate-400">
+                      {d}
+                    </th>
+                    <td className="py-0.5">{g.t[i] || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+        {groups.length > shownGroups.length ? (
+          <p className="text-xs text-slate-600 dark:text-slate-300">ほかの診療科（{groups.length - shownGroups.length}通りの時間割）は、公式サイトか電話で確かめてください。</p>
+        ) : null}
+        <p className="text-xs leading-relaxed text-amber-800 dark:text-amber-200">
+          国の「医療情報ネット」（{HOSPITAL_HOURS_AS_OF}時点）の時間です。「—」は休みか、データがない日です。時間や休みは変わることがあるので、行く前に必ず電話か公式サイトで確かめてください。
+        </p>
+      </div>
+    </details>
+  )
+}
+
 export function HospitalMap() {
   const [filter, setFilter] = useState<string>('all')
+  // 診療科を言葉で探す（2026-12-07 事業主決定A）。ボタンとは片方だけ使う（入力したらボタンは「すべて」、ボタンを押したら入力は空に）
+  const [word, setWord] = useState('')
   const [mapError, setMapError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
   const mapEl = useRef<HTMLDivElement>(null)
@@ -118,10 +163,10 @@ export function HospitalMap() {
   const day = pickedDay ?? autoDay
 
   const shown = useMemo(() => {
-    const byDept = HOSPITALS.filter((h) => filter === 'all' || matchesHospitalFilter(h, filter))
+    const byDept = HOSPITALS.filter((h) => (filter === 'all' || matchesHospitalFilter(h, filter)) && matchesHospitalDept(h, word))
     if (day === 'all') return byDept
     return sortHospitalsForDay(byDept.filter((h) => matchesHospitalDay(h, day)), day)
-  }, [filter, day])
+  }, [filter, day, word])
 
   // 地図を作る（一度だけ）
   useEffect(() => {
@@ -196,15 +241,47 @@ export function HospitalMap() {
       <div className="space-y-1.5">
         <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">診療科</p>
         <div className="flex flex-wrap gap-2" role="group" aria-label="診療科でしぼる">
-          <button data-instant="true" type="button" className={btn(filter === 'all')} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
+          <button
+            data-instant="true"
+            type="button"
+            className={btn(filter === 'all' && !word)}
+            aria-pressed={filter === 'all' && !word}
+            onClick={() => {
+              setFilter('all')
+              setWord('')
+            }}
+          >
             すべて
           </button>
           {HOSPITAL_FILTERS.map((f) => (
-            <button data-instant="true" key={f.key} type="button" className={btn(filter === f.key)} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
+            <button
+              data-instant="true"
+              key={f.key}
+              type="button"
+              className={btn(filter === f.key)}
+              aria-pressed={filter === f.key}
+              onClick={() => {
+                setFilter(f.key)
+                setWord('')
+              }}
+            >
               {f.label}
             </button>
           ))}
         </div>
+        <label className="block">
+          <span className="sr-only">診療科の名前で探す</span>
+          <input
+            type="search"
+            value={word}
+            onChange={(e) => {
+              setWord(e.target.value)
+              if (filter !== 'all') setFilter('all')
+            }}
+            placeholder="ボタンに無い科は名前で（例：形成外科・美容皮膚科・アレルギー科）"
+            className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+          />
+        </label>
       </div>
 
       <div className="space-y-1.5">
@@ -244,7 +321,7 @@ export function HospitalMap() {
       </p>
       {shown.length === 0 ? (
         <p className="rounded-lg border border-slate-200 bg-white p-3 text-sm leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-          この組み合わせに当てはまる医療機関は、市の一覧にはありません。曜日か診療科を「すべて」に戻すか、上の電話の案内をお使いください。
+          この組み合わせに当てはまる医療機関は、市の一覧にはありません。曜日か診療科を「すべて」に戻すか、診療科の名前を短くして（例：「形成」）探すか、上の電話の案内をお使いください。
         </p>
       ) : null}
       <ul className="space-y-2">
@@ -270,6 +347,7 @@ export function HospitalMap() {
                 ))}
               </p>
             ) : null}
+            <HoursBlock h={h} word={word} />
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               {h.addr}
               {h.bld ? `（${h.bld}）` : ''}
