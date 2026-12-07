@@ -278,6 +278,13 @@ export default async function EditOrgPage({ params }: { params: Promise<{ id: st
                     className="w-full border rounded px-2 py-1.5 text-sm bg-white dark:bg-slate-800"
                     placeholder={f.placeholder}
                   />
+                  {f.key === 'instagram' ? (
+                    // 2026-12-07 事業主決定A：登録すると催しが自動でカレンダーに載ることを、入れる場所で知らせる
+                    <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                      📅 入れておくと、毎朝新しい告知を読み取り、催しをイベントカレンダーに自動で載せます（プロアカウントのみ）。
+                      <Link href="/help/auto-listing" className="underline">くわしく</Link>
+                    </p>
+                  ) : null}
                 </div>
               ))}
             </div>

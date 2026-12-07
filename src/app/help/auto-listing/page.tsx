@@ -16,6 +16,7 @@ const link = 'text-blue-600 hover:underline'
 
 // 団体の運営担当の方へ：催しがイベントカレンダーに自動で載る条件と、載っていないときの2つの方法。
 // Instagram の仕様は公式ヘルプ（プロアカウントの設定）で 2026-11-14 に確認した内容だけを書いている。
+// 2026-12-07：団体ページの Instagram 欄に URL を入れれば翌朝から対象になる（syncOrgAccountsIntoList）ことを①に足した。
 export default function HelpAutoListingPage() {
   return (
     <PageShell feature="help" width="narrow">
@@ -30,7 +31,8 @@ export default function HelpAutoListingPage() {
       <section className={card}>
         <h2 className="text-lg font-semibold">📅 自動で載る催しと、載らない催しがあります</h2>
         <p className={body}>
-          CiDAO は、運営が登録した Instagram アカウントの告知を毎朝読み取り、催しをイベントカレンダーに載せています。
+          CiDAO は、団体ページに URL が入っている Instagram アカウント（と運営が登録したアカウント）の告知を毎朝読み取り、催しをイベントカレンダーに載せています。
+          チラシの画像から題名・日時・場所を読み取り、読み取れたものはそのまま、読み取りきれないものは運営が確かめてから載せます。
         </p>
         <p className={body}>
           この読み取りができるのは、<strong>プロアカウント（ビジネスまたはクリエイター）</strong>だけです。
@@ -41,12 +43,18 @@ export default function HelpAutoListingPage() {
       </section>
 
       <section id="pro" className={card}>
-        <h2 className="text-lg font-semibold">① Instagram をプロアカウントにして、運営に知らせる</h2>
+        <h2 className="text-lg font-semibold">① Instagram をプロアカウントにして、団体ページに URL を入れる</h2>
         <ol className={`${body} list-decimal pl-5 space-y-1`}>
           <li>Instagram のプロフィールを開き、右上のメニューから「設定とアクティビティ」を開きます。</li>
           <li>「アカウントの種類とツール」→「プロアカウントに切り替える」を選びます。</li>
           <li>「クリエイター」か「ビジネス」のどちらかを選びます。</li>
           <li>
+            CiDAO の<Link href="/orgs" className={link}>団体ページ</Link>
+            を開き、「編集」→「Instagram」の欄に URL を入れて保存します。翌朝から読み取りの対象になります。
+            （編集には、ログインと団体への所属の申告が要ります）
+          </li>
+          <li>
+            団体ページを編集できないときは、
             <Link href="/bug-report?source=cidao_app&category=question" className={link}>運営に相談</Link>
             から、アカウント名をお知らせください。運営が読み取りの対象に加えます。
           </li>
