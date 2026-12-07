@@ -11,6 +11,7 @@ import { DISASTER_MAP_URL } from '@/lib/disaster-notify'
 import { DISASTER_CATEGORIES } from '@/lib/disaster-notify-categories'
 import { eventNotifyPrefs, type EventNotifyMode } from '@/lib/event-notify-mode'
 import { REGISTER_CONFIRM_PUSH_KEY } from '@/lib/register-confirm-pref'
+import { isGomiTown } from '@/lib/gomi'
 import { BROADCAST_CHANNEL_LABEL, findBroadcastTopic, type BroadcastChannel } from '@/lib/broadcast-notify-prefs'
 
 // 退会（ソフトデリート）。仕様書 v2.1 §4.4：退会から30日以内は復元可。
@@ -307,4 +308,28 @@ export async function saveBroadcastNotifyPref(input: { key: string; channel: str
   if (error) return { ok: false, message: `保存できませんでした：${error.message}` }
   revalidatePath('/me')
   return { ok: true, message: `保存しました（${topic.label}：${BROADCAST_CHANNEL_LABEL[channel]}）` }
+}
+
+/**
+ * ごみの日の町名と、前日18時のお知らせを受け取るかを保存する（マイページ・押した時点で保存。2026-12-07 事業主決定A）。
+ * - 町名は本人と管理者だけが読める member_residence に入れる（RLS：本人だけが書ける）
+ * - 町名は市の表にあるものだけ受け付ける。空にすると町名を消し、お知らせも止める
+ * - 町名が無いままお知らせだけ入れることはできない
+ */
+export async function saveGomiPrefs(input: { town: string; notify: boolean }): Promise<{ ok: boolean; message: string }> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { ok: false, message: 'ログインしてください' }
+
+  const town = (input.town ?? '').trim()
+  if (town !== '' && !isGomiTown(town)) return { ok: false, message: '町名を一覧から選んでください' }
+  const notify = town !== '' && input.notify === true
+
+  const { error } = await supabase
+    .from('member_residence')
+    .upsert({ member_id: user.id, town: town || null, gomi_notify: notify }, { onConflict: 'member_id' })
+  if (error) return { ok: false, message: `保存できませんでした：${error.message}` }
+  revalidatePath('/me')
+  if (!town) return { ok: true, message: '町名を消しました。お知らせも止めました' }
+  return { ok: true, message: notify ? `保存しました。前の日の18時に${town}のごみの日をお知らせします` : '保存しました' }
 }

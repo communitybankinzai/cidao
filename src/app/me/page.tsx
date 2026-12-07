@@ -11,6 +11,7 @@ import { findMatchingOrgs, type EnrichedMatch } from '@/lib/match-orgs'
 import { TYPE_LABEL as ORG_TYPE_LABEL } from '@/lib/org-labels'
 import DeleteAccountSection from './_components/DeleteAccountSection'
 import DisasterNotifySettings from './_components/DisasterNotifySettings'
+import GomiNotifySettings from './_components/GomiNotifySettings'
 import RegisterConfirmSettings from './_components/RegisterConfirmSettings'
 import BroadcastNotifySettings from './_components/BroadcastNotifySettings'
 import { PushToggle } from '@/components/PushToggle'
@@ -67,6 +68,13 @@ export default async function MyPage({
       </div>
     )
   }
+
+  // ごみの日の町名とお知らせ（本人と管理者だけが読める表・2026-12-07）
+  const { data: residence } = await supabase
+    .from('member_residence')
+    .select('town, gomi_notify')
+    .eq('member_id', user.id)
+    .maybeSingle()
 
   const { data: contributions } = await supabase
     .from('contributions')
@@ -325,6 +333,9 @@ export default async function MyPage({
 
         {/* 災害情報の通知の希望（初期OFF・押した時点で保存。通知許可の直下に置く：2026-10-12） */}
         <DisasterNotifySettings prefs={(member.contact_preferences ?? {}) as Record<string, unknown>} />
+
+        {/* ごみの日の町名と、前日18時のお知らせ（初期OFF・押した時点で保存：2026-12-07） */}
+        <GomiNotifySettings town={residence?.town ?? ''} notify={residence?.gomi_notify === true} />
 
         {/* イベント登録の確認通知を、スマホにも鳴らすか（初期ON・押した時点で保存。通知まわりの設定の隣に置く：2026-11-09） */}
         <RegisterConfirmSettings prefs={(member.contact_preferences ?? {}) as Record<string, unknown>} />

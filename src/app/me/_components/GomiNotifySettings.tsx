@@ -1,0 +1,80 @@
+'use client'
+
+import { useState, useTransition } from 'react'
+import Link from 'next/link'
+import { GOMI_TOWNS } from '@/lib/gomi'
+import { saveGomiPrefs } from '../actions'
+
+/**
+ * ごみの日の町名と、前日18時のお知らせ（マイページの通知欄・2026-12-07 事業主決定A）。
+ * - 町名を選ぶ・スイッチを押した時点で保存する（保存ボタンなし）。お知らせは初期OFF
+ * - 町名は本人と管理者だけが見られる。投票の地域別の集計（収集区域ごと・5人未満はまとめる）にも使い、個人は出さない
+ * - 通知はベル🔔と、プッシュ許可済みの端末へのプッシュ（許可は上の「プッシュ通知設定」で行う）
+ */
+export default function GomiNotifySettings({ town: initialTown, notify: initialNotify }: { town: string; notify: boolean }) {
+  const [town, setTown] = useState(initialTown)
+  const [notify, setNotify] = useState(initialNotify)
+  const [pending, startTransition] = useTransition()
+  const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null)
+
+  function save(nextTown: string, nextNotify: boolean) {
+    const n = nextTown !== '' && nextNotify
+    setTown(nextTown)
+    setNotify(n)
+    startTransition(async () => setStatus(await saveGomiPrefs({ town: nextTown, notify: n })))
+  }
+
+  return (
+    <section
+      id="gomi-notify"
+      className="scroll-mt-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-2"
+    >
+      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">🗑 ごみの日のお知らせ</p>
+      <label htmlFor="gomi-town" className="block text-xs text-slate-500">
+        住んでいる町名（
+        <Link href="/gomi" className="underline">
+          ごみの日のページ
+        </Link>
+        と同じ一覧です）
+      </label>
+      <select
+        id="gomi-town"
+        value={town}
+        disabled={pending}
+        onChange={(e) => save(e.target.value, notify)}
+        className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-950"
+      >
+        <option value="">登録しない</option>
+        {GOMI_TOWNS.map((t) => (
+          <option key={t.town} value={t.town}>
+            {t.town}
+          </option>
+        ))}
+      </select>
+
+      <label className={`flex items-start gap-2 ${town === '' ? 'opacity-50' : ''}`}>
+        <input
+          type="checkbox"
+          checked={notify}
+          disabled={pending || town === ''}
+          onChange={(e) => save(town, e.target.checked)}
+          className="mt-1"
+        />
+        <span>
+          <span className="text-sm text-slate-900 dark:text-slate-100">前の日の18時に「あしたのごみ」を受け取る</span>
+          <span className="block text-[11px] text-slate-500 mt-0.5">
+            {town === '' ? '町名を選ぶと受け取れます' : 'ベル🔔とスマホ（プッシュ許可時）にお知らせします。出せるごみが無い日は届きません'}
+          </span>
+        </span>
+      </label>
+
+      <p className="text-[11px] leading-relaxed text-slate-500">
+        町名は、あなたと運営の管理者だけが見られます。投票の地域別の集計（市の収集区域ごと・5人未満の区域はまとめて表示）にも使いますが、だれがどう投票したかは出しません。
+      </p>
+
+      {status && (
+        <p className={`text-[11px] ${status.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600'}`}>{status.message}</p>
+      )}
+    </section>
+  )
+}

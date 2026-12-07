@@ -3,10 +3,11 @@
 // くらしの場面タブ（2026-12-06・CBI基調に作り直し）。場面を1つ選ぶと、その場面の公式ページを番号つきの手順で出す。
 // 一度に1場面だけ出して縦に長くしない（スマホで迷わない）。選んだ場面は URL の #move などに残るので、戻る・共有ができる。
 import { useSyncExternalStore } from 'react'
-import { ArrowRight, ArrowUpRight, Baby, Compass, HandCoins, House, Recycle, type LucideIcon } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Baby, ChevronRight, Compass, HandCoins, House, Recycle, type LucideIcon } from 'lucide-react'
 import { CBI_NAVY } from '@/components/CbiBand'
 
-export type KurashiItem = { label: string; path: string; note?: string }
+/** internal: true は CiDAO の中のページ（同じタブで開く）。それ以外は市のページ（city を頭に付けて新しいタブ） */
+export type KurashiItem = { label: string; path: string; note?: string; internal?: boolean }
 export type KurashiSection = { id: string; icon: 'move' | 'child' | 'support' | 'gomi' | 'other'; tab: string; title: string; lead: string; items: KurashiItem[] }
 
 const ICONS: Record<KurashiSection['icon'], LucideIcon> = {
@@ -86,16 +87,19 @@ export function KurashiScenes({ sections, city }: { sections: KurashiSection[]; 
                 {i + 1}
               </span>
               <a
-                href={`${city}${it.path}`}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={it.internal ? it.path : `${city}${it.path}`}
+                {...(it.internal ? {} : { target: '_blank', rel: 'noopener noreferrer' })}
                 className="flex min-h-14 items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-slate-900 ring-1 ring-slate-200 transition hover:ring-2 hover:ring-[#17324F] dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700 dark:hover:ring-sky-400"
               >
                 <span className="flex flex-col">
                   <span className="text-sm font-semibold leading-snug">{it.label}</span>
                   {it.note ? <span className="text-xs text-slate-500 dark:text-slate-400">{it.note}</span> : null}
                 </span>
-                <ArrowUpRight aria-label="市のページを新しいタブで開く" className="size-4 shrink-0 text-slate-400" />
+                {it.internal ? (
+                  <ChevronRight aria-hidden className="size-4 shrink-0 text-slate-400" />
+                ) : (
+                  <ArrowUpRight aria-label="市のページを新しいタブで開く" className="size-4 shrink-0 text-slate-400" />
+                )}
               </a>
             </li>
           ))}

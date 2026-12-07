@@ -86,6 +86,7 @@ const SECTIONS: KurashiSection[] = [
     title: 'ごみの出し方',
     lead: '分け方と収集日は地区によって違います。市のアプリを入れると、収集日を知らせてくれます。',
     items: [
+      { label: 'わが家のごみの日（町名を選ぶと、きょう・あした出せるごみ）', path: '/gomi', internal: true, note: 'CiDAO のページ' },
       { label: '資源物とごみの分け方・出し方', path: '/0000001685.html' },
       { label: '資源物とごみの分別が大事典（品目から調べる）', path: '/0000001715.html' },
       { label: 'ごみの出し方や収集日がわかるアプリ', path: '/0000006906.html' },
@@ -119,14 +120,14 @@ export default function KurashiPage() {
       >
         <p className="flex flex-wrap gap-1.5 text-xs">
           <span className="rounded-full bg-white/15 px-2.5 py-1">{SECTIONS.length}つの場面</span>
-          <span className="rounded-full bg-white/15 px-2.5 py-1">公式ページ {SECTIONS.reduce((n, s) => n + s.items.length, 0)}件</span>
+          <span className="rounded-full bg-white/15 px-2.5 py-1">公式ページ {SECTIONS.reduce((n, s) => n + s.items.filter((it) => !it.internal).length, 0)}件</span>
         </p>
       </CbiBand>
 
       <KurashiScenes sections={SECTIONS} city={CITY} />
 
       <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-        リンク先はすべて印西市の公式ページです（{CHECKED_AT}に確かめました）。金額・期限・必要な書類は変わることがあるので、必ず市のページで最新の内容を確かめてください。リンクが開かないときは、
+        「CiDAO のページ」と書いたもののほかは、リンク先はすべて印西市の公式ページです（{CHECKED_AT}に確かめました）。金額・期限・必要な書類は変わることがあるので、必ず市のページで最新の内容を確かめてください。リンクが開かないときは、
         <a href={CITY} target="_blank" rel="noopener noreferrer" className="underline">
           印西市のホームページ
         </a>

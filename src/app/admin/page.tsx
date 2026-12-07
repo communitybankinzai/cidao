@@ -74,6 +74,15 @@ export default async function AdminHomePage() {
           </li>
           <li>
             <Link
+              href="/admin/vote-areas"
+              className="block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 hover:border-slate-400 dark:hover:border-slate-600 transition"
+            >
+              <h2 className="text-lg font-semibold mb-1">投票の地域別集計</h2>
+              <p className="text-sm text-slate-500">提案ごとの投票を、会員が登録した町名から市の収集区域ごとに数える（5人未満はまとめる）</p>
+            </Link>
+          </li>
+          <li>
+            <Link
               href="/admin/notice"
               className="block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 hover:border-slate-400 dark:hover:border-slate-600 transition"
             >
