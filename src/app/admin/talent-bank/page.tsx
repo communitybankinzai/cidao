@@ -108,7 +108,10 @@ export default async function TalentBankAdminPage() {
               <h3 className="font-medium">他己紹介（CBI から見た{name}さん） {badge(intro ? INTRO_STATUS[intro.status] ?? intro.status : '未作成')}</h3>
               {summary && <p className="text-muted-foreground">紹介文：{summary}</p>}
               {intro?.status === 'returned' && intro.owner_comment && <p className="rounded border border-amber-500 p-2">本人から：{intro.owner_comment}</p>}
-              <ActionForm action={introAdminAction} successText="AI が下書きを書きました。下の欄で直せます。"><input type="hidden" name="memberId" value={id} />
+              {/* 依頼したあとも記録をもとに出し続ける（依頼すると下の欄が作り直され「保存しました」が消えるため・2026-12-07 事業主決定A） */}
+              {intro?.status === 'owner_review' && <p role="status" className="rounded border border-sky-600 p-2">✓ 本人に確認を依頼しました{intro.requested_at ? `（${new Date(intro.requested_at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）` : ''}。本人の返事を待っています。</p>}
+              {/* 依頼したら古い「AI が下書きを書きました」を消す（key が変わると作り直される） */}
+              <ActionForm key={`draft:${intro?.status === 'owner_review' ? `req:${intro.requested_at}` : 'edit'}`} action={introAdminAction} successText="AI が下書きを書きました。下の欄で直せます。"><input type="hidden" name="memberId" value={id} />
                 <Button type="submit" name="intent" value="draft" variant="outline" size="sm">{intro ? 'AIで下書きを書き直す' : 'AIで下書き'}</Button>
               </ActionForm>
               <ActionForm key={`intro:${intro?.updated_at ?? 'none'}`} action={introAdminAction} successText="保存しました。"><input type="hidden" name="memberId" value={id} />
