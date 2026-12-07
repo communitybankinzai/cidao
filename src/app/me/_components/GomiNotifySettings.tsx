@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import Link from 'next/link'
 import { GOMI_TOWNS } from '@/lib/gomi'
 import { FLOOD_NEAR_RADIUS_KM } from '@/lib/flood-near'
+import { BOUHAN_NEAR_RADIUS_KM } from '@/lib/bouhan-notify'
 import { saveGomiPrefs } from '../actions'
 
 /**
@@ -12,33 +13,38 @@ import { saveGomiPrefs } from '../actions'
  * - 町名は本人と管理者だけが見られる。投票の地域別の集計（収集区域ごと・5人未満はまとめる）にも使い、個人は出さない
  * - 通知はベル🔔と、プッシュ許可済みの端末へのプッシュ（許可は上の「プッシュ通知設定」で行う）
  * - 2026-12-07 事業主決定A：枠を「住んでいる町のお知らせ」に広げ、町名は1回だけ入れて、ごみの日と近くの冠水道路を別々に選ぶ
- *   （防犯の不審者情報も、県警の承諾が出たらここに足す）
+ * - 2026-12-08 事業主決定A：近くの不審者情報（県警「くらしの安全マップ」に加わったら、リンクだけを知らせる）を足した
  */
 export default function GomiNotifySettings({
   town: initialTown,
   notify: initialNotify,
   flood: initialFlood,
+  bouhan: initialBouhan,
 }: {
   town: string
   notify: boolean
   flood: boolean
+  bouhan: boolean
 }) {
   const [town, setTown] = useState(initialTown)
   const [notify, setNotify] = useState(initialNotify)
   const [flood, setFlood] = useState(initialFlood)
+  const [bouhan, setBouhan] = useState(initialBouhan)
   const [pending, startTransition] = useTransition()
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null)
 
-  function save(nextTown: string, nextNotify: boolean, nextFlood: boolean = flood) {
+  function save(nextTown: string, nextNotify: boolean, nextFlood: boolean = flood, nextBouhan: boolean = bouhan) {
     // 保存中に重ねて押しても無視する（欄を灰色にすると、レ点が入ったか見えなくなるため disabled にしない：2026-12-07 事業主指摘）
     if (pending) return
     const n = nextTown !== '' && nextNotify
     const f = nextTown !== '' && nextFlood
+    const b = nextTown !== '' && nextBouhan
     setTown(nextTown)
     setNotify(n)
     setFlood(f)
+    setBouhan(b)
     setStatus(null)
-    startTransition(async () => setStatus(await saveGomiPrefs({ town: nextTown, notify: n, flood: f })))
+    startTransition(async () => setStatus(await saveGomiPrefs({ town: nextTown, notify: n, flood: f, bouhan: b })))
   }
 
   return (
@@ -101,6 +107,25 @@ export default function GomiNotifySettings({
             {town === ''
               ? '町名を選ぶと受け取れます'
               : `${town}の中心から約${FLOOD_NEAR_RADIUS_KM}km以内に、市民の記録やSNSの情報で通れない冠水道路が追加されたときだけお知らせします。市全体の冠水を受け取るときは、上の「災害情報の通知」で選べます`}
+          </span>
+        </span>
+      </label>
+
+      <label className={`flex items-start gap-2 ${town === '' ? 'opacity-50' : ''}`}>
+        <input
+          type="checkbox"
+          checked={bouhan}
+          disabled={town === ''}
+          aria-busy={pending}
+          onChange={(e) => save(town, notify, flood, e.target.checked)}
+          className="mt-0.5 size-5 shrink-0 accent-sky-600"
+        />
+        <span>
+          <span className="text-sm text-slate-900 dark:text-slate-100">🛡 近くの不審者の情報を受け取る</span>
+          <span className="block text-[11px] text-slate-500 mt-0.5">
+            {town === ''
+              ? '町名を選ぶと受け取れます'
+              : `千葉県警の「くらしの安全マップ」に、${town}の中心から約${BOUHAN_NEAR_RADIUS_KM}km以内の不審者の情報が加わったときにお知らせし、県警の地図へご案内します。地図に載るのは、発生からおよそ1か月後です`}
           </span>
         </span>
       </label>

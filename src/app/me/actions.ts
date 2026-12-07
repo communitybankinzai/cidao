@@ -317,7 +317,7 @@ export async function saveBroadcastNotifyPref(input: { key: string; channel: str
  * - 町名が無いままお知らせだけ入れることはできない
  * - flood は「近くの冠水道路のお知らせ」（member_residence.flood_notify・2026-12-07 追加）
  */
-export async function saveGomiPrefs(input: { town: string; notify: boolean; flood?: boolean }): Promise<{ ok: boolean; message: string }> {
+export async function saveGomiPrefs(input: { town: string; notify: boolean; flood?: boolean; bouhan?: boolean }): Promise<{ ok: boolean; message: string }> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { ok: false, message: 'ログインしてください' }
@@ -327,16 +327,19 @@ export async function saveGomiPrefs(input: { town: string; notify: boolean; floo
   const notify = town !== '' && input.notify === true
   // 近くの冠水道路のお知らせ（2026-12-07 事業主決定A）。渡されなかったときは今の値を変えない
   const flood = input.flood === undefined ? undefined : town !== '' && input.flood === true
+  // 近くの不審者情報のお知らせ（2026-12-08 事業主決定A）。渡されなかったときは今の値を変えない
+  const bouhan = input.bouhan === undefined ? undefined : town !== '' && input.bouhan === true
 
   const { error } = await supabase
     .from('member_residence')
     .upsert(
-      { member_id: user.id, town: town || null, gomi_notify: notify, ...(flood === undefined ? {} : { flood_notify: flood }), ...(town ? {} : { flood_notify: false }) },
+      { member_id: user.id, town: town || null, gomi_notify: notify, ...(flood === undefined ? {} : { flood_notify: flood }), ...(bouhan === undefined ? {} : { bouhan_notify: bouhan }), ...(town ? {} : { flood_notify: false, bouhan_notify: false }) },
       { onConflict: 'member_id' },
     )
   if (error) return { ok: false, message: `保存できませんでした：${error.message}` }
   revalidatePath('/me')
   if (!town) return { ok: true, message: '町名を消しました。お知らせも止めました' }
+  if (bouhan !== undefined) return { ok: true, message: bouhan ? `保存しました。${town}の近くの不審者の情報をお知らせします` : '保存しました' }
   if (flood !== undefined) return { ok: true, message: flood ? `保存しました。${town}の近くの冠水道路をお知らせします` : '保存しました' }
   return { ok: true, message: notify ? `保存しました。前の日の18時に${town}のごみの日をお知らせします` : '保存しました' }
 }

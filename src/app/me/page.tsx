@@ -72,7 +72,7 @@ export default async function MyPage({
   // ごみの日の町名とお知らせ（本人と管理者だけが読める表・2026-12-07）
   const { data: residence } = await supabase
     .from('member_residence')
-    .select('town, gomi_notify, flood_notify')
+    .select('town, gomi_notify, flood_notify, bouhan_notify')
     .eq('member_id', user.id)
     .maybeSingle()
 
@@ -342,7 +342,7 @@ export default async function MyPage({
         <DisasterNotifySettings prefs={(member.contact_preferences ?? {}) as Record<string, unknown>} />
 
         {/* 住んでいる町のお知らせ：町名と、前日18時のごみの日・近くの冠水道路（初期OFF・押した時点で保存：2026-12-07） */}
-        <GomiNotifySettings town={residence?.town ?? ''} notify={residence?.gomi_notify === true} flood={residence?.flood_notify === true} />
+        <GomiNotifySettings town={residence?.town ?? ''} notify={residence?.gomi_notify === true} flood={residence?.flood_notify === true} bouhan={residence?.bouhan_notify === true} />
 
         {/* イベント登録の確認通知を、スマホにも鳴らすか（初期ON・押した時点で保存。通知まわりの設定の隣に置く：2026-11-09） */}
         <RegisterConfirmSettings prefs={(member.contact_preferences ?? {}) as Record<string, unknown>} />

@@ -17,6 +17,10 @@
       "schedule": "0 9 * * *"
     },
     {
+      "path": "/api/cron/bouhan-notify",
+      "schedule": "30 0 * * *"
+    },
+    {
       "path": "/api/cron/cost-alert",
       "schedule": "0 22 * * *"
     },
