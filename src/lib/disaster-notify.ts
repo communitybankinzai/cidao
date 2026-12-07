@@ -4,7 +4,8 @@
 // 消防情報（2026-10-14追加）は、防災MAPの fire-incidents.json（CBI手元の見張りが公開）を巡回のついでに読む。
 // 停電は対象外：東京電力PGとの了承条件が「利用者が表示を選んだときだけ取得・常時巡回なし」のため。
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { notifyDisasterSubscribers } from '@/lib/notify'
+import { notifyDisasterSubscribers, notifyFloodNearResidents } from '@/lib/notify'
+import { townsNearPoints, type LatLon } from '@/lib/flood-near'
 import { DISASTER_CATEGORIES, type DisasterCategory } from '@/lib/disaster-notify-categories'
 
 // URL は画面側からも読めるよう cbi-site-urls.ts に置いた（2026-11-13）
@@ -109,18 +110,21 @@ export async function notifyNewClosures(
  * 通れない冠水道路の追加（市民の記録・SNSの確度「高」）。多数の投稿で通知が続かないよう、
  * 10分ごとに最大1通（その間の追加は次の通知か防災MAPで確認）。
  */
-export async function notifyFloodRoadAdded(source: 'citizen' | 'sns', place?: string) {
+export async function notifyFloodRoadAdded(source: 'citizen' | 'sns', place?: string, points: readonly LatLon[] = []) {
   const bucket = Math.floor(Date.now() / (10 * 60_000))
   const where = place ? `：${place}` : ''
-  await send(
-    'flood',
-    `b${bucket}`,
-    `🚫 通れない冠水道路の情報が追加されました${where}`.slice(0, 120),
-    source === 'citizen'
-      ? '市民の記録です（未確認）。場所と最新の状況は防災MAPで確認してください。'
-      : 'SNSの投稿から読み取った未確認情報です。場所は防災MAPで確認してください。',
-    10,
-  )
+  const body = source === 'citizen'
+    ? '市民の記録です（未確認）。場所と最新の状況は防災MAPで確認してください。'
+    : 'SNSの投稿から読み取った未確認情報です。場所は防災MAPで確認してください。'
+  await send('flood', `b${bucket}`, `🚫 通れない冠水道路の情報が追加されました${where}`.slice(0, 120), body, 10)
+  // 住んでいる町の近く（町の中心から約1.5km）だけを受け取る人へ（2026-12-07 事業主決定A）。市全体で受け取る人は上で届くので除く
+  await notifyFloodNearResidents({
+    towns: townsNearPoints(points),
+    bucket,
+    title: (town) => `🚫 ${town}の近くで、通れない冠水道路の情報が追加されました${where}`,
+    body,
+    linkBase: DISASTER_MAP_URL,
+  })
 }
 
 /** 印旛沼・手賀沼などが危険水位に達したとき（防災MAPの水位取得時に判定。同じ観測所は6時間に1回） */

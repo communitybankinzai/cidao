@@ -560,7 +560,7 @@ export async function processSnsRoadCandidates(supabase: SupabaseClient, options
         if (insertError) throw new Error(`report insert: ${insertError.message}`)
         // 地図に一般公開される（確度high・通れない）新しい投稿だけ、希望した会員へ災害通知（10分に最大1通）
         if (!existing && extraction.kind === 'blocked' && confidence === 'high') {
-          await notifyFloodRoadAdded('sns', extraction.location_text.slice(0, 20)).catch(() => undefined)
+          await notifyFloodRoadAdded('sns', extraction.location_text.slice(0, 20), located.lat != null && located.lng != null ? [[located.lat, located.lng]] : []).catch(() => undefined)
         }
         scan = { ...scan, result: 'report', detail: `${extraction.kind} ${extraction.location_text} (${confidence})${imageCount ? ` 写真${imageCount}枚` : ''}`.slice(0, 300) }
       }

@@ -310,3 +310,82 @@ export async function notifyDisasterSubscribers(input: {
     return empty
   }
 }
+
+/**
+ * 近くの冠水道路のお知らせ（2026-12-07 事業主決定A）。
+ * マイページで町名を登録し「近くの冠水道路を受け取る」（member_residence.flood_notify）を入れた会員のうち、
+ * その町の中心が冠水の地点から約1.5km以内の人にだけ、ベル🔔＋プッシュで知らせる。
+ * - 市全体の「通れない冠水道路の追加」を受け取っている人（災害情報の通知）は、そちらで届くので除く（二重に鳴らさない）
+ * - 同じ町へは10分に最大1通（dedupeKey に町名と10分の区切りを入れる）
+ */
+export async function notifyFloodNearResidents(input: {
+  towns: string[]
+  bucket: number
+  title: (town: string) => string
+  body: string
+  linkBase: string
+}): Promise<{ recipients: number; pushed: number }> {
+  const empty = { recipients: 0, pushed: 0 }
+  if (input.towns.length === 0) return empty
+  try {
+    const admin = adminClient()
+    if (!admin) return empty
+
+    const { data: rows, error } = await admin
+      .from('member_residence')
+      .select('member_id, town')
+      .eq('flood_notify', true)
+      .in('town', input.towns)
+    if (error || !rows || rows.length === 0) return empty
+
+    const ids = [...new Set((rows as { member_id: string }[]).map((r) => r.member_id))]
+    const { data: members } = await admin
+      .from('members')
+      .select('id, contact_preferences')
+      .is('deleted_at', null)
+      .in('id', ids)
+    const active = new Map(
+      ((members ?? []) as { id: string; contact_preferences: unknown }[]).map((m) => [m.id, m.contact_preferences]),
+    )
+
+    let recipients = 0
+    let pushed = 0
+    const byTown = new Map<string, string[]>()
+    for (const r of rows as { member_id: string; town: string }[]) {
+      if (!active.has(r.member_id)) continue
+      if (wantsDisasterNotify(active.get(r.member_id), 'notify_disaster_flood')) continue
+      byTown.set(r.town, [...(byTown.get(r.town) ?? []), r.member_id])
+    }
+
+    const since = new Date(Date.now() - 10 * 60_000).toISOString()
+    for (const [town, recipientIds] of byTown) {
+      const linkUrl = `${input.linkBase}#d=${encodeURIComponent(`flood-near-${town}-b${input.bucket}`)}`
+      const { data: recent } = await admin
+        .from('notifications')
+        .select('id')
+        .eq('kind', 'disaster')
+        .eq('link_url', linkUrl)
+        .gte('created_at', since)
+        .limit(1)
+      if (recent && recent.length > 0) continue
+      const title = input.title(town).slice(0, 200)
+      const broadcastId = crypto.randomUUID()
+      const { error: insertErr } = await admin.from('notifications').insert(
+        recipientIds.map((recipientId) => ({
+          recipient_id: recipientId,
+          kind: 'disaster',
+          title,
+          body: input.body,
+          link_url: linkUrl,
+          broadcast_id: broadcastId,
+        })),
+      )
+      if (insertErr) continue
+      recipients += recipientIds.length
+      pushed += await sendWebPushToMany({ recipientIds, title, body: input.body, url: linkUrl })
+    }
+    return { recipients, pushed }
+  } catch {
+    return empty
+  }
+}

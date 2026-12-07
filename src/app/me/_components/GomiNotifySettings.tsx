@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
 import { GOMI_TOWNS } from '@/lib/gomi'
+import { FLOOD_NEAR_RADIUS_KM } from '@/lib/flood-near'
 import { saveGomiPrefs } from '../actions'
 
 /**
@@ -10,21 +11,34 @@ import { saveGomiPrefs } from '../actions'
  * - 町名を選ぶ・スイッチを押した時点で保存する（保存ボタンなし）。お知らせは初期OFF
  * - 町名は本人と管理者だけが見られる。投票の地域別の集計（収集区域ごと・5人未満はまとめる）にも使い、個人は出さない
  * - 通知はベル🔔と、プッシュ許可済みの端末へのプッシュ（許可は上の「プッシュ通知設定」で行う）
+ * - 2026-12-07 事業主決定A：枠を「住んでいる町のお知らせ」に広げ、町名は1回だけ入れて、ごみの日と近くの冠水道路を別々に選ぶ
+ *   （防犯の不審者情報も、県警の承諾が出たらここに足す）
  */
-export default function GomiNotifySettings({ town: initialTown, notify: initialNotify }: { town: string; notify: boolean }) {
+export default function GomiNotifySettings({
+  town: initialTown,
+  notify: initialNotify,
+  flood: initialFlood,
+}: {
+  town: string
+  notify: boolean
+  flood: boolean
+}) {
   const [town, setTown] = useState(initialTown)
   const [notify, setNotify] = useState(initialNotify)
+  const [flood, setFlood] = useState(initialFlood)
   const [pending, startTransition] = useTransition()
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null)
 
-  function save(nextTown: string, nextNotify: boolean) {
+  function save(nextTown: string, nextNotify: boolean, nextFlood: boolean = flood) {
     // 保存中に重ねて押しても無視する（欄を灰色にすると、レ点が入ったか見えなくなるため disabled にしない：2026-12-07 事業主指摘）
     if (pending) return
     const n = nextTown !== '' && nextNotify
+    const f = nextTown !== '' && nextFlood
     setTown(nextTown)
     setNotify(n)
+    setFlood(f)
     setStatus(null)
-    startTransition(async () => setStatus(await saveGomiPrefs({ town: nextTown, notify: n })))
+    startTransition(async () => setStatus(await saveGomiPrefs({ town: nextTown, notify: n, flood: f })))
   }
 
   return (
@@ -32,7 +46,7 @@ export default function GomiNotifySettings({ town: initialTown, notify: initialN
       id="gomi-notify"
       className="scroll-mt-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-2"
     >
-      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">🗑 ごみの日のお知らせ</p>
+      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">🏠 住んでいる町のお知らせ</p>
       <label htmlFor="gomi-town" className="block text-xs text-slate-500">
         住んでいる町名（
         <Link href="/gomi" className="underline">
@@ -65,9 +79,28 @@ export default function GomiNotifySettings({ town: initialTown, notify: initialN
           className="mt-0.5 size-5 shrink-0 accent-sky-600"
         />
         <span>
-          <span className="text-sm text-slate-900 dark:text-slate-100">前の日の18時に「あしたのごみ」を受け取る</span>
+          <span className="text-sm text-slate-900 dark:text-slate-100">🗑 前の日の18時に「あしたのごみ」を受け取る</span>
           <span className="block text-[11px] text-slate-500 mt-0.5">
             {town === '' ? '町名を選ぶと受け取れます' : 'ベル🔔とスマホ（プッシュ許可時）にお知らせします。出せるごみが無い日は届きません'}
+          </span>
+        </span>
+      </label>
+
+      <label className={`flex items-start gap-2 ${town === '' ? 'opacity-50' : ''}`}>
+        <input
+          type="checkbox"
+          checked={flood}
+          disabled={town === ''}
+          aria-busy={pending}
+          onChange={(e) => save(town, notify, e.target.checked)}
+          className="mt-0.5 size-5 shrink-0 accent-sky-600"
+        />
+        <span>
+          <span className="text-sm text-slate-900 dark:text-slate-100">🚫 近くで通れない冠水道路が出たら受け取る</span>
+          <span className="block text-[11px] text-slate-500 mt-0.5">
+            {town === ''
+              ? '町名を選ぶと受け取れます'
+              : `${town}の中心から約${FLOOD_NEAR_RADIUS_KM}km以内に、市民の記録やSNSの情報で通れない冠水道路が追加されたときだけお知らせします。市全体の冠水を受け取るときは、上の「災害情報の通知」で選べます`}
           </span>
         </span>
       </label>

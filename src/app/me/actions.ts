@@ -315,8 +315,9 @@ export async function saveBroadcastNotifyPref(input: { key: string; channel: str
  * - 町名は本人と管理者だけが読める member_residence に入れる（RLS：本人だけが書ける）
  * - 町名は市の表にあるものだけ受け付ける。空にすると町名を消し、お知らせも止める
  * - 町名が無いままお知らせだけ入れることはできない
+ * - flood は「近くの冠水道路のお知らせ」（member_residence.flood_notify・2026-12-07 追加）
  */
-export async function saveGomiPrefs(input: { town: string; notify: boolean }): Promise<{ ok: boolean; message: string }> {
+export async function saveGomiPrefs(input: { town: string; notify: boolean; flood?: boolean }): Promise<{ ok: boolean; message: string }> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { ok: false, message: 'ログインしてください' }
@@ -324,12 +325,18 @@ export async function saveGomiPrefs(input: { town: string; notify: boolean }): P
   const town = (input.town ?? '').trim()
   if (town !== '' && !isGomiTown(town)) return { ok: false, message: '町名を一覧から選んでください' }
   const notify = town !== '' && input.notify === true
+  // 近くの冠水道路のお知らせ（2026-12-07 事業主決定A）。渡されなかったときは今の値を変えない
+  const flood = input.flood === undefined ? undefined : town !== '' && input.flood === true
 
   const { error } = await supabase
     .from('member_residence')
-    .upsert({ member_id: user.id, town: town || null, gomi_notify: notify }, { onConflict: 'member_id' })
+    .upsert(
+      { member_id: user.id, town: town || null, gomi_notify: notify, ...(flood === undefined ? {} : { flood_notify: flood }), ...(town ? {} : { flood_notify: false }) },
+      { onConflict: 'member_id' },
+    )
   if (error) return { ok: false, message: `保存できませんでした：${error.message}` }
   revalidatePath('/me')
   if (!town) return { ok: true, message: '町名を消しました。お知らせも止めました' }
+  if (flood !== undefined) return { ok: true, message: flood ? `保存しました。${town}の近くの冠水道路をお知らせします` : '保存しました' }
   return { ok: true, message: notify ? `保存しました。前の日の18時に${town}のごみの日をお知らせします` : '保存しました' }
 }
