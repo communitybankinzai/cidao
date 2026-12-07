@@ -18,9 +18,12 @@ export default function GomiNotifySettings({ town: initialTown, notify: initialN
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null)
 
   function save(nextTown: string, nextNotify: boolean) {
+    // 保存中に重ねて押しても無視する（欄を灰色にすると、レ点が入ったか見えなくなるため disabled にしない：2026-12-07 事業主指摘）
+    if (pending) return
     const n = nextTown !== '' && nextNotify
     setTown(nextTown)
     setNotify(n)
+    setStatus(null)
     startTransition(async () => setStatus(await saveGomiPrefs({ town: nextTown, notify: n })))
   }
 
@@ -56,9 +59,10 @@ export default function GomiNotifySettings({ town: initialTown, notify: initialN
         <input
           type="checkbox"
           checked={notify}
-          disabled={pending || town === ''}
+          disabled={town === ''}
+          aria-busy={pending}
           onChange={(e) => save(town, e.target.checked)}
-          className="mt-1"
+          className="mt-0.5 size-5 shrink-0 accent-sky-600"
         />
         <span>
           <span className="text-sm text-slate-900 dark:text-slate-100">前の日の18時に「あしたのごみ」を受け取る</span>
@@ -68,13 +72,21 @@ export default function GomiNotifySettings({ town: initialTown, notify: initialN
         </span>
       </label>
 
+      {/* 押した直後に、チェック欄のすぐ下で「保存中…」→「保存しました」と変わる（離れた所に突然出ると分かりにくい） */}
+      <p aria-live="polite" className="min-h-4 pl-7 text-xs">
+        {pending ? (
+          <span className="text-slate-500">保存中…</span>
+        ) : status ? (
+          <span className={status.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600'}>
+            {status.ok ? '✓ ' : ''}
+            {status.message}
+          </span>
+        ) : null}
+      </p>
+
       <p className="text-[11px] leading-relaxed text-slate-500">
         町名は、あなたと運営の管理者だけが見られます。投票の地域別の集計（市の収集区域ごと・5人未満の区域はまとめて表示）にも使いますが、だれがどう投票したかは出しません。
       </p>
-
-      {status && (
-        <p className={`text-[11px] ${status.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600'}`}>{status.message}</p>
-      )}
     </section>
   )
 }
