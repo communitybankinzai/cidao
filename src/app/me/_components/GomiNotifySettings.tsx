@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
-import { GOMI_TOWNS } from '@/lib/gomi'
+import { GOMI_TOWNS_KANA_ORDER, kanaRowLabel, searchTowns } from '@/lib/town-kana'
 import { FLOOD_NEAR_RADIUS_KM } from '@/lib/flood-near'
 import { BOUHAN_NEAR_RADIUS_KM } from '@/lib/bouhan-notify'
 import { saveGomiPrefs } from '../actions'
@@ -14,7 +14,21 @@ import { saveGomiPrefs } from '../actions'
  * - 通知はベル🔔と、プッシュ許可済みの端末へのプッシュ（許可は上の「プッシュ通知設定」で行う）
  * - 2026-12-07 事業主決定A：枠を「住んでいる町のお知らせ」に広げ、町名は1回だけ入れて、ごみの日と近くの冠水道路を別々に選ぶ
  * - 2026-12-08 事業主決定A：近くの不審者情報（県警「くらしの安全マップ」に加わったら、リンクだけを知らせる）を足した
+ * - 2026-12-10 新井さんの声「町が多くて探しにくい」→事業主「はい」：一覧を50音順（行ごとの見出し付き）にし、
+ *   漢字か読み（ひらがな・カタカナ）で探す欄を足した。読みは src/lib/town-kana.ts
  */
+
+/** 50音順の一覧を「あ行」などの見出しごとにまとめたもの */
+const TOWN_GROUPS: { label: string; towns: string[] }[] = GOMI_TOWNS_KANA_ORDER.reduce<{ label: string; towns: string[] }[]>(
+  (groups, t) => {
+    const label = kanaRowLabel(t.kana)
+    const last = groups[groups.length - 1]
+    if (last && last.label === label) last.towns.push(t.town)
+    else groups.push({ label, towns: [t.town] })
+    return groups
+  },
+  [],
+)
 export default function GomiNotifySettings({
   town: initialTown,
   notify: initialNotify,
@@ -32,6 +46,8 @@ export default function GomiNotifySettings({
   const [bouhan, setBouhan] = useState(initialBouhan)
   const [pending, startTransition] = useTransition()
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null)
+  const [query, setQuery] = useState('')
+  const hits = useMemo(() => searchTowns(query), [query])
 
   function save(nextTown: string, nextNotify: boolean, nextFlood: boolean = flood, nextBouhan: boolean = bouhan) {
     // 保存中に重ねて押しても無視する（欄を灰色にすると、レ点が入ったか見えなくなるため disabled にしない：2026-12-07 事業主指摘）
@@ -53,12 +69,47 @@ export default function GomiNotifySettings({
       className="scroll-mt-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-2"
     >
       <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">🏠 住んでいる町のお知らせ</p>
+      <label htmlFor="gomi-town-search" className="block text-xs text-slate-500">
+        町名をさがす（漢字でも、ひらがなの読みでも）
+      </label>
+      <input
+        id="gomi-town-search"
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="例：たかはな、牧の原、こばやし"
+        className="w-full rounded border border-slate-300 px-2 py-1.5 text-base dark:border-slate-600 dark:bg-slate-950"
+      />
+      {query.trim() !== '' && (
+        <div className="flex flex-wrap gap-1.5" aria-live="polite">
+          {hits.length === 0 ? (
+            <p className="text-xs text-slate-500">見つかりません。下の一覧（50音順）から選んでください。</p>
+          ) : (
+            hits.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => {
+                  if (pending) return
+                  setQuery('')
+                  save(t, notify)
+                }}
+                className={`min-h-10 rounded-full border px-3 text-sm ${
+                  t === town ? 'border-sky-600 bg-sky-50 dark:bg-sky-950' : 'border-slate-300 hover:border-slate-500 dark:border-slate-600'
+                }`}
+              >
+                {t}
+              </button>
+            ))
+          )}
+        </div>
+      )}
       <label htmlFor="gomi-town" className="block text-xs text-slate-500">
-        住んでいる町名（
+        住んでいる町名（50音順・
         <Link href="/gomi" className="underline">
           ごみの日のページ
         </Link>
-        と同じ一覧です）
+        と同じ町名です）
       </label>
       <select
         id="gomi-town"
@@ -68,10 +119,14 @@ export default function GomiNotifySettings({
         className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-950"
       >
         <option value="">登録しない</option>
-        {GOMI_TOWNS.map((t) => (
-          <option key={t.town} value={t.town}>
-            {t.town}
-          </option>
+        {TOWN_GROUPS.map((g) => (
+          <optgroup key={g.label} label={g.label}>
+            {g.towns.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </optgroup>
         ))}
       </select>
 
