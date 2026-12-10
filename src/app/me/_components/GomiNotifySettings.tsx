@@ -151,6 +151,20 @@ export default function GomiNotifySettings({
         </p>
       )}
 
+      {/* 2026-12-10 事業主決定B：停電はCiDAOからは知らせない（東京電力パワーグリッドとの約束で、利用者が表示を選んだときしか取得できない）。東電の公式アプリへ案内する */}
+      <div className="flex items-start gap-2">
+        <span aria-hidden="true" className="mt-0.5 w-5 shrink-0 text-center">⚡</span>
+        <span>
+          <span className="text-sm text-slate-900 dark:text-slate-100">停電のお知らせは、東京電力の公式アプリで受け取れます</span>
+          <span className="block text-[11px] text-slate-500 mt-0.5">
+            CiDAOからは停電をお知らせしません。東京電力の公式アプリ「TEPCO速報」に{town === '' ? 'お住まいの地域' : town}を登録すると、停電をスマホに通知してくれます（地域は8か所まで）。
+            <a href="https://www.tepco.co.jp/info/sp_app-j.html" target="_blank" rel="noreferrer" className="ml-1 text-sky-700 underline dark:text-sky-300">
+              TEPCO速報（東京電力）↗
+            </a>
+          </span>
+        </span>
+      </div>
+
       <p className="text-[11px] leading-relaxed text-slate-500">
         町名は、あなたと運営の管理者だけが見られます。投票の地域別の集計（市の収集区域ごと・5人未満の区域はまとめて表示）にも使いますが、だれがどう投票したかは出しません。
       </p>
