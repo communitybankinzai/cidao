@@ -3,11 +3,13 @@
 import { useState, useTransition } from 'react'
 import { DISASTER_CATEGORIES } from '@/lib/disaster-notify-categories'
 import { saveDisasterNotifyPrefs, sendDisasterTestNotification } from '../actions'
+import { UnsavedNote, useSaveSection } from './SaveGroup'
 
 /**
  * 災害情報の通知の希望（マイページの通知欄・2026-10-12）。
  * - スイッチは初期OFF。ONにした人にだけ、受け取る種類のチェックと試験送信を出す
- * - 押した時点でその場で保存する（保存ボタンなし）。種類は初期すべて未チェックで、チェックした種類だけ通知する
+ * - 種類は初期すべて未チェックで、チェックした種類だけ通知する
+ * - 2026-12-12 事業主決定A：押した時点の保存をやめ、画面の下の「保存する」（SaveGroup）でまとめて保存する
  * - 通知はベル🔔と、プッシュ許可済みの端末へのプッシュ（許可は上の「プッシュ通知設定」で行う）
  */
 export default function DisasterNotifySettings({ prefs }: { prefs: Record<string, unknown> }) {
@@ -15,13 +17,24 @@ export default function DisasterNotifySettings({ prefs }: { prefs: Record<string
   const [kinds, setKinds] = useState<Record<string, boolean>>(
     () => Object.fromEntries(DISASTER_CATEGORIES.map((c) => [c.prefKey, prefs[c.prefKey] === true])),
   )
-  const [pending, startTransition] = useTransition()
+  // 保存済みの値（これと違えば「未保存」）
+  const [saved, setSaved] = useState(() => ({ on, kinds }))
+  const [testing, startTransition] = useTransition()
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null)
 
-  function save(nextOn: boolean, nextKinds: Record<string, boolean>) {
+  const dirty = on !== saved.on || DISASTER_CATEGORIES.some((c) => (kinds[c.prefKey] === true) !== (saved.kinds[c.prefKey] === true))
+  const { saving } = useSaveSection('disaster', dirty, async () => {
+    const r = await saveDisasterNotifyPrefs({ enabled: on, kinds })
+    setStatus(r)
+    if (r.ok) setSaved({ on, kinds })
+    return r
+  })
+  const pending = saving || testing
+
+  function change(nextOn: boolean, nextKinds: Record<string, boolean>) {
     setOn(nextOn)
     setKinds(nextKinds)
-    startTransition(async () => setStatus(await saveDisasterNotifyPrefs({ enabled: nextOn, kinds: nextKinds })))
+    setStatus(null)
   }
 
   return (
@@ -31,7 +44,7 @@ export default function DisasterNotifySettings({ prefs }: { prefs: Record<string
           type="checkbox"
           checked={on}
           disabled={pending}
-          onChange={(e) => save(e.target.checked, kinds)}
+          onChange={(e) => change(e.target.checked, kinds)}
           className="mt-1"
         />
         <span>
@@ -54,7 +67,7 @@ export default function DisasterNotifySettings({ prefs }: { prefs: Record<string
                 type="checkbox"
                 checked={kinds[c.prefKey] === true}
                 disabled={pending}
-                onChange={(e) => save(on, { ...kinds, [c.prefKey]: e.target.checked })}
+                onChange={(e) => change(on, { ...kinds, [c.prefKey]: e.target.checked })}
               />
               {c.label}
             </label>
@@ -72,7 +85,8 @@ export default function DisasterNotifySettings({ prefs }: { prefs: Record<string
         </div>
       )}
 
-      {status && (
+      <UnsavedNote show={dirty} />
+      {status && (!dirty || !status.ok) && (
         <p className={`text-[11px] ${status.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600'}`}>{status.message}</p>
       )}
     </section>

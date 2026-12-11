@@ -11,6 +11,7 @@ import { EVENT_NOTIFY_OPTIONS, eventNotifyMode, isEventNotifyMode } from '@/lib/
 import { saveGomiPrefs, updateProfile } from '../actions'
 import { initialResidenceChoice, parseResidenceChoice } from '@/lib/residence-choice'
 import ResidencyTownField from './_components/ResidencyTownField'
+import { FormStickySaveBar } from '@/components/StickySaveBar'
 import { claimMemberships, leaveOrg, type OrgClaim } from '../../orgs/actions'
 import OrgClaimPicker, { type OrgOption } from './_components/OrgClaimPicker'
 import AvatarUpload from './_components/AvatarUpload'
@@ -416,12 +417,15 @@ export default async function EditProfilePage({
           />
         </div>
 
-        <div className="flex justify-end gap-2">
-          <Link href="/me">
-            <Button type="button" variant="outline">キャンセル</Button>
-          </Link>
-          <Button type="submit">{needsConfirm ? 'この内容で保存する' : '保存'}</Button>
-        </div>
+        {/* 保存のボタンは、画面の下にいつも見えている帯に置く（マイページの通知の欄と同じ操作：2026-12-12 事業主決定A） */}
+        <FormStickySaveBar
+          label={needsConfirm ? 'この内容で保存する' : '保存する'}
+          cancel={
+            <Link href="/me">
+              <Button type="button" variant="outline">キャンセル</Button>
+            </Link>
+          }
+        />
       </form>
     </div>
   )

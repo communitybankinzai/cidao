@@ -1,15 +1,17 @@
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { GOMI_TOWNS_KANA_ORDER, kanaRowLabel, searchTowns } from '@/lib/town-kana'
 import { FLOOD_NEAR_RADIUS_KM } from '@/lib/flood-near'
 import { BOUHAN_NEAR_RADIUS_KM } from '@/lib/bouhan-notify'
 import { saveGomiPrefs } from '../actions'
+import { useSaveSection } from './SaveGroup'
 
 /**
  * ごみの日の町名と、前日18時のお知らせ（マイページの通知欄・2026-12-07 事業主決定A）。
- * - 町名を選ぶ・スイッチを押した時点で保存する（保存ボタンなし）。お知らせは初期OFF
+ * - お知らせは初期OFF
+ * - 2026-12-12 事業主決定A：押した時点の保存をやめ、画面の下の「保存する」（SaveGroup）でまとめて保存する
  * - 町名は本人と管理者だけが見られる。投票の地域別の集計（収集区域ごと・5人未満はまとめる）にも使い、個人は出さない
  * - 通知はベル🔔と、プッシュ許可済みの端末へのプッシュ（許可は上の「プッシュ通知設定」で行う）
  * - 2026-12-07 事業主決定A：枠を「住んでいる町のお知らせ」に広げ、町名は1回だけ入れて、ごみの日と近くの冠水道路を別々に選ぶ
@@ -44,13 +46,23 @@ export default function GomiNotifySettings({
   const [notify, setNotify] = useState(initialNotify)
   const [flood, setFlood] = useState(initialFlood)
   const [bouhan, setBouhan] = useState(initialBouhan)
-  const [pending, startTransition] = useTransition()
+  // 保存済みの値（これと違えば「未保存」）
+  const [saved, setSaved] = useState({ town: initialTown, notify: initialNotify, flood: initialFlood, bouhan: initialBouhan })
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null)
   const [query, setQuery] = useState('')
   const hits = useMemo(() => searchTowns(query), [query])
 
+  const dirty = town !== saved.town || notify !== saved.notify || flood !== saved.flood || bouhan !== saved.bouhan
+  const { saving: pending } = useSaveSection('gomi', dirty, async () => {
+    const r = await saveGomiPrefs({ town, notify, flood, bouhan })
+    setStatus(r)
+    if (r.ok) setSaved({ town, notify, flood, bouhan })
+    return r
+  })
+
   function save(nextTown: string, nextNotify: boolean, nextFlood: boolean = flood, nextBouhan: boolean = bouhan) {
     // 保存中に重ねて押しても無視する（欄を灰色にすると、レ点が入ったか見えなくなるため disabled にしない：2026-12-07 事業主指摘）
+    // 2026-12-12 からここでは保存しない。画面の下の「保存する」で保存する
     if (pending) return
     const n = nextTown !== '' && nextNotify
     const f = nextTown !== '' && nextFlood
@@ -60,7 +72,6 @@ export default function GomiNotifySettings({
     setFlood(f)
     setBouhan(b)
     setStatus(null)
-    startTransition(async () => setStatus(await saveGomiPrefs({ town: nextTown, notify: n, flood: f, bouhan: b })))
   }
 
   return (
@@ -185,10 +196,14 @@ export default function GomiNotifySettings({
         </span>
       </label>
 
-      {/* 押した直後に、チェック欄のすぐ下で「保存中…」→「保存しました」と変わる（離れた所に突然出ると分かりにくい） */}
+      {/* チェック欄のすぐ下に、未保存・保存中・保存の結果を出す（離れた所に突然出ると分かりにくい） */}
       <p aria-live="polite" className="min-h-4 pl-7 text-xs">
         {pending ? (
           <span className="text-slate-500">保存中…</span>
+        ) : status && !status.ok ? (
+          <span className="text-red-600">{status.message}</span>
+        ) : dirty ? (
+          <span className="font-semibold text-amber-700 dark:text-amber-300">まだ保存していません。画面の下の「保存する」を押してください</span>
         ) : status ? (
           <span className={status.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600'}>
             {status.ok ? '✓ ' : ''}

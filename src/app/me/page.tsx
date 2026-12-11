@@ -14,6 +14,7 @@ import DisasterNotifySettings from './_components/DisasterNotifySettings'
 import GomiNotifySettings from './_components/GomiNotifySettings'
 import RegisterConfirmSettings from './_components/RegisterConfirmSettings'
 import BroadcastNotifySettings from './_components/BroadcastNotifySettings'
+import { SaveGroup } from './_components/SaveGroup'
 import { PushToggle } from '@/components/PushToggle'
 import { PushNudge } from '@/components/PushNudge'
 import { InstallNudge } from '@/components/InstallNudge'
@@ -338,7 +339,9 @@ export default async function MyPage({
           </Link>
         </p>
 
-        {/* 災害情報の通知の希望（初期OFF・押した時点で保存。通知許可の直下に置く：2026-10-12） */}
+        {/* 通知の4つの欄は、画面の下にいつも見えている「保存する」でまとめて保存する（2026-12-12 事業主決定A） */}
+        <SaveGroup>
+        {/* 災害情報の通知の希望（初期OFF。通知許可の直下に置く：2026-10-12） */}
         <DisasterNotifySettings prefs={(member.contact_preferences ?? {}) as Record<string, unknown>} />
 
         {/* 住んでいる町のお知らせ：町名と、前日18時のごみの日・近くの冠水道路（初期OFF・押した時点で保存：2026-12-07） */}
@@ -349,6 +352,7 @@ export default async function MyPage({
 
         {/* 全会員向けの自動通知（新しい団体・提案・会員の本登録など）の届け方を種類ごとに選ぶ（押した時点で保存：2026-11-16） */}
         <BroadcastNotifySettings prefs={(member.contact_preferences ?? {}) as Record<string, unknown>} />
+        </SaveGroup>
 
         {/* 団体メアドでログイン中の警告 */}
         {collidingOrgs.length > 0 && (
@@ -570,6 +574,8 @@ export default async function MyPage({
         )}
 
         <DeleteAccountSection />
+        {/* 画面の下の「保存する」の帯に、末尾が隠れないよう空ける */}
+        <div aria-hidden className="h-12" />
       </div>
     </div>
   )

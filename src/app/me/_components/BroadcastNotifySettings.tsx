@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useState } from 'react'
 import {
   BROADCAST_CHANNEL_LABEL,
   BROADCAST_TOPICS,
@@ -9,11 +9,12 @@ import {
   type BroadcastTopicKey,
 } from '@/lib/broadcast-notify-prefs'
 import { saveBroadcastNotifyPref } from '../actions'
+import { UnsavedNote, useSaveSection } from './SaveGroup'
 
 /**
  * 全会員向けの自動通知（新しい団体・提案・会員の本登録など）の届け方を、種類ごとに選ぶ（マイページの通知欄・2026-11-16）。
  * - 「ベルとスマホ」「ベルだけ」「受け取らない」から選ぶ。初期はこれまでの動きのまま
- * - 押した時点でその場で保存する（保存ボタンなし）。災害情報の通知の設定（DisasterNotifySettings）と同じ作り
+ * - 2026-12-12 事業主決定A：押した時点の保存をやめ、画面の下の「保存する」（SaveGroup）でまとめて保存する
  * - あなた本人あての通知（申告の承認・コメントなど）は、ここで止まらない
  */
 export default function BroadcastNotifySettings({ prefs }: { prefs: Record<string, unknown> }) {
@@ -24,18 +25,31 @@ export default function BroadcastNotifySettings({ prefs }: { prefs: Record<strin
         BroadcastChannel
       >,
   )
-  const [pending, startTransition] = useTransition()
+  const [saved, setSaved] = useState(values)
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null)
+  const changedKeys = BROADCAST_TOPICS.map((t) => t.key).filter((k) => values[k] !== saved[k])
+  const dirty = changedKeys.length > 0
+  const { saving: pending } = useSaveSection('broadcast', dirty, async () => {
+    // 種類ごとに保存する。保存できた種類だけ「保存済み」にする
+    let last: { ok: boolean; message: string } = { ok: true, message: '保存しました' }
+    const done: Partial<Record<BroadcastTopicKey, BroadcastChannel>> = {}
+    for (const key of changedKeys) {
+      const r = await saveBroadcastNotifyPref({ key, channel: values[key] })
+      if (!r.ok) {
+        last = r
+        break
+      }
+      done[key] = values[key]
+      last = r
+    }
+    setSaved((s) => ({ ...s, ...done }))
+    setStatus(changedKeys.length > 1 && last.ok ? { ok: true, message: '保存しました' } : last)
+    return last
+  })
 
   function save(key: BroadcastTopicKey, next: BroadcastChannel) {
-    const before = values[key]
-    if (before === next) return
     setValues((v) => ({ ...v, [key]: next }))
-    startTransition(async () => {
-      const r = await saveBroadcastNotifyPref({ key, channel: next })
-      setStatus(r)
-      if (!r.ok) setValues((v) => ({ ...v, [key]: before })) // 保存できなかったら表示を元に戻す（見た目と実際をずらさない）
-    })
+    setStatus(null)
   }
 
   return (
@@ -70,7 +84,8 @@ export default function BroadcastNotifySettings({ prefs }: { prefs: Record<strin
           </li>
         ))}
       </ul>
-      {status && (
+      <UnsavedNote show={dirty} />
+      {status && (!dirty || !status.ok) && (
         <p className={`text-[11px] ${status.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600'}`}>{status.message}</p>
       )}
     </section>
