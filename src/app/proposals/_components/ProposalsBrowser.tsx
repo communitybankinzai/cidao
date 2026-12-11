@@ -29,6 +29,8 @@ export type ProposalSummary = {
     pcts: Record<string, number> | null
     totalVotes: number
   }
+  // 提案のその後の最新の段階（記録が無ければ null）
+  followupBadge: string | null
 }
 
 type Tab = 'voting' | 'discussion' | 'result' | 'all'
@@ -191,6 +193,11 @@ export function ProposalsBrowser({
                     <span className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">
                       {meta?.key === 'external' ? '諮問' : '拘束'}
                     </span>
+                    {p.followupBadge && (
+                      <span className="px-2 py-0.5 bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200 rounded font-semibold">
+                        その後：{p.followupBadge}
+                      </span>
+                    )}
                     {remain && (
                       <span className="ml-auto text-slate-400">{remain}</span>
                     )}

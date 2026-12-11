@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { Button } from '@/components/ui/button'
 import { VOTE_CHOICES } from '@/lib/categories'
 import { ProposalsBrowser, type ProposalSummary } from './_components/ProposalsBrowser'
+import { followupVisible, latestBadge, type FollowupRow } from '@/lib/proposal-followups'
 
 type AggRow = {
   proposal_id: string
@@ -50,6 +51,21 @@ export default async function ProposalsPage() {
         .in('proposal_id', proposalIds)
     : { data: [] as AggRow[] }
 
+  // 提案のその後：結果が出た提案ぶんを1回のクエリでまとめて取る（提案ごとには問い合わせない）
+  const resultIds = (proposals ?? []).filter((p) => followupVisible(p.status)).map((p) => p.id)
+  const { data: followupRows } = resultIds.length > 0
+    ? await supabase
+        .from('proposal_followups')
+        .select('proposal_id, stage, happened_on, created_at')
+        .in('proposal_id', resultIds)
+    : { data: [] as (FollowupRow & { proposal_id: string })[] }
+  const followupsByProposal = new Map<string, FollowupRow[]>()
+  for (const f of (followupRows ?? []) as (FollowupRow & { proposal_id: string })[]) {
+    const list = followupsByProposal.get(f.proposal_id) ?? []
+    list.push(f)
+    followupsByProposal.set(f.proposal_id, list)
+  }
+
   const aggsByProposal = new Map<string, AggRow[]>()
   for (const a of (aggregates ?? []) as AggRow[]) {
     const list = aggsByProposal.get(a.proposal_id) ?? []
@@ -69,6 +85,7 @@ export default async function ProposalsPage() {
     voting_end_at: p.voting_end_at,
     created_at: p.created_at,
     snapshot: snapshotFor(aggsByProposal.get(p.id) ?? []),
+    followupBadge: latestBadge(followupsByProposal.get(p.id) ?? []),
   }))
 
   return (

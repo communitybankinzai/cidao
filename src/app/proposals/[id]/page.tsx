@@ -9,6 +9,8 @@ import { CommentSection } from './_components/CommentSection'
 import { LiveLayerBars } from './_components/LiveLayerBars'
 import { SupporterList, type Supporter } from './_components/SupporterList'
 import { ExtendVotingForm } from './_components/ExtendVotingForm'
+import { FollowupSection, type FollowupItem } from './_components/FollowupSection'
+import { followupVisible, todayJst } from '@/lib/proposal-followups'
 
 const STATUS_LABEL: Record<string, string> = {
   discussion: '議論中',
@@ -171,6 +173,18 @@ export default async function ProposalDetailPage({
     myIsAdmin = me?.admin_role === 'committee' || me?.admin_role === 'super'
   }
 
+  // 提案のその後（可決・否決・集計済の提案だけ。投票中より前は出さない）
+  let followups: FollowupItem[] = []
+  if (followupVisible(proposal.status)) {
+    const { data: followupRows } = await supabase
+      .from('proposal_followups')
+      .select('id, stage, note, department, happened_on, created_at')
+      .eq('proposal_id', id)
+      .order('happened_on', { ascending: true })
+      .order('created_at', { ascending: true })
+    followups = (followupRows ?? []) as FollowupItem[]
+  }
+
   // 議論残り時間 / 投票残り時間
   const now = Date.now()
   const discussionEndsAt = proposal.discussion_start_at
@@ -299,6 +313,17 @@ export default async function ProposalDetailPage({
               liveEnabled={proposal.status === 'voting'}
             />
           </section>
+        )}
+
+        {/* 提案のその後（運営が記録する経過） */}
+        {followupVisible(proposal.status) && (
+          <FollowupSection
+            proposalId={id}
+            bindingType={proposal.binding_type}
+            items={followups}
+            isAdmin={myIsAdmin}
+            today={todayJst()}
+          />
         )}
 
         {/* 議論 F14 */}
