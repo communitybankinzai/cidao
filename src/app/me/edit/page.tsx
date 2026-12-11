@@ -8,7 +8,9 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { Button } from '@/components/ui/button'
 import { PROPOSAL_CATEGORIES } from '@/lib/categories'
 import { EVENT_NOTIFY_OPTIONS, eventNotifyMode, isEventNotifyMode } from '@/lib/event-notify-mode'
-import { updateProfile } from '../actions'
+import { saveGomiPrefs, updateProfile } from '../actions'
+import { initialResidenceChoice, parseResidenceChoice } from '@/lib/residence-choice'
+import ResidencyTownField from './_components/ResidencyTownField'
 import { claimMemberships, leaveOrg, type OrgClaim } from '../../orgs/actions'
 import OrgClaimPicker, { type OrgOption } from './_components/OrgClaimPicker'
 import AvatarUpload from './_components/AvatarUpload'
@@ -39,6 +41,18 @@ export default async function EditProfilePage({
     .select('real_name')
     .eq('member_id', user.id)
     .maybeSingle()
+
+  // 住んでいる町（2026-12-11 事業主決定A：居住区分の2択を、町名の選び欄に置き換えた）。RLS で本人のみ読める
+  const { data: residence } = await supabase
+    .from('member_residence')
+    .select('town, gomi_notify')
+    .eq('member_id', user.id)
+    .maybeSingle()
+  const residenceChoice = initialResidenceChoice(member.residency_type, residence?.town)
+  // 町名がまだの人は、お知らせを受け取る状態で始める（呼びかけで「お知らせが届きます」と案内しているため）
+  const residenceNotify = residence?.town ? residence.gomi_notify === true : true
+  const hadTown = Boolean(residence?.town)
+  const currentResidency = member.residency_type as 'citizen' | 'related_population'
 
   // 表示名の確認がまだの人（2026-11-28：仮登録・本登録の区別をやめ、確認の有無だけを見る）
   const needsConfirm = !member.profile_confirmed_at
@@ -79,11 +93,14 @@ export default async function EditProfilePage({
       redirect(`/me/edit?${new URLSearchParams({ error: step, msg: message.slice(0, 120) }).toString()}`)
     }
 
+    // 住んでいる町：町名なら市民、「市外」なら関係人口。届かなかった・知らない値のときは今の記録を変えない
+    const choice = parseResidenceChoice(formData.get('residence_choice'))
+
     try {
       await updateProfile({
         display_name: String(formData.get('display_name') ?? ''),
         real_name: (formData.get('real_name') as string | null) ?? null,
-        residency_type: String(formData.get('residency_type') ?? 'citizen') as 'citizen' | 'related_population',
+        residency_type: choice?.residency_type ?? currentResidency,
         relation_type: (formData.get('relation_type') as string | null) || null,
         interests,
         self_introduction: (formData.get('self_introduction') as string | null) || null,
@@ -99,6 +116,16 @@ export default async function EditProfilePage({
       })
     } catch (e) {
       backWithError('profile', e)
+    }
+
+    // 1b. 町名（マイページの「住んでいる町のお知らせ」と同じ member_residence）。市外に変えた人は町名を消し、お知らせも止める
+    if (choice) {
+      const saved = choice.town
+        ? await saveGomiPrefs({ town: choice.town, notify: formData.get('gomi_notify') === 'on' })
+        : hadTown
+          ? await saveGomiPrefs({ town: '', notify: false })
+          : null
+      if (saved && !saved.ok) backWithError('profile', new Error(saved.message))
     }
 
     // 2. 所属団体申告（あれば）
@@ -218,11 +245,8 @@ export default async function EditProfilePage({
             </p>
           </Field>
 
-          <Field label="居住区分" required>
-            <div className="space-y-2">
-              <Radio name="residency_type" value="citizen"            current={member.residency_type} label="印西市民" />
-              <Radio name="residency_type" value="related_population" current={member.residency_type} label="関係人口（在勤・在学・出身等）" />
-            </div>
+          <Field label="住んでいる町" required>
+            <ResidencyTownField initialChoice={residenceChoice} initialNotify={residenceNotify} />
           </Field>
 
           <Field label="関係人口の場合の詳細（任意）">
@@ -411,14 +435,5 @@ function Field({ label, required, children }: { label: string; required?: boolea
       </label>
       {children}
     </div>
-  )
-}
-
-function Radio({ name, value, current, label }: { name: string; value: string; current: string; label: string }) {
-  return (
-    <label className="flex items-center gap-2 text-sm">
-      <input type="radio" name={name} value={value} defaultChecked={current === value} />
-      {label}
-    </label>
   )
 }
