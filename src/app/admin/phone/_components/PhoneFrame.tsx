@@ -12,6 +12,20 @@ const BEZEL = 14
 const MARGIN = 36
 const STATUS_H = 47 // ステータスバー（ホーム画面アプリで開いたときの上の帯）の高さ
 
+// 枠ごとの拡大（2026-12-12 事業主決定A）。画面の高さに合わせた大きさを 1倍とし、2.5倍まで。
+// ＋／−ボタン・キー（＋ − 0）・Ctrl＋ホイールで変える。はみ出した分は、マウスのある辺りが見えるように枠を動かす
+const ZOOM_MIN = 1
+const ZOOM_MAX = 2.5
+const ZOOM_STEP = 0.25
+const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100))
+
+// 入力欄に文字を打っている最中は、＋−のキーを拡大に使わない
+function isTyping(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null
+  if (!el || !el.tagName) return false
+  return el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)
+}
+
 function scrollbarWidth() {
   const d = document.createElement('div')
   d.style.cssText = 'position:absolute;top:-999px;width:100px;height:100px;overflow:scroll'
@@ -62,6 +76,14 @@ export function PhoneFrame() {
   const [urlInput, setUrlInput] = useState('/')
   const [note, setNote] = useState('')           // 画像保存などの結果の知らせ
   const [capturing, setCapturing] = useState(false) // 撮影中は操作ボタンを隠す
+  const [zoom, setZoom] = useState(1)
+  // マウスの位置（画面の左上0〜右下1）。拡大してはみ出した分のうち、どこを見せるかに使う
+  const [focus, setFocus] = useState({ x: 0.5, y: 0.5 })
+  const zoomRef = useRef(1)
+  const pcRef = useRef(false)
+  const focusRaf = useRef(0)
+  useEffect(() => { zoomRef.current = zoom }, [zoom])
+  useEffect(() => { pcRef.current = pc }, [pc])
 
   useEffect(() => {
     const fit = () => {
@@ -77,6 +99,66 @@ export function PhoneFrame() {
     window.addEventListener('resize', onResize)
     return () => { window.clearTimeout(t); window.clearInterval(c); window.removeEventListener('resize', onResize) }
   }, [])
+
+  function changeZoom(next: number) {
+    setZoom(clampZoom(next))
+  }
+
+  // マウスの位置を覚える（画面の中の位置。1コマに1回だけ反映）
+  function trackPointer(clientX: number, clientY: number) {
+    const fx = Math.min(1, Math.max(0, clientX / window.innerWidth))
+    const fy = Math.min(1, Math.max(0, clientY / window.innerHeight))
+    cancelAnimationFrame(focusRaf.current)
+    focusRaf.current = requestAnimationFrame(() => setFocus({ x: fx, y: fy }))
+  }
+
+  // ＋ − 0 のキー（Ctrl などを押しているときと、入力中は使わない）
+  function onZoomKey(e: KeyboardEvent) {
+    if (pcRef.current || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return
+    if (e.key === '+' || e.key === ';' || e.key === '=') { e.preventDefault(); changeZoom(zoomRef.current + ZOOM_STEP) }
+    else if (e.key === '-') { e.preventDefault(); changeZoom(zoomRef.current - ZOOM_STEP) }
+    else if (e.key === '0') { e.preventDefault(); changeZoom(1) }
+  }
+
+  // Ctrl＋ホイール：ブラウザ全体の拡大は止めて、スマホの枠だけを拡大・縮小する
+  function onZoomWheel(e: WheelEvent) {
+    if (pcRef.current || !(e.ctrlKey || e.metaKey)) return
+    e.preventDefault()
+    changeZoom(zoomRef.current + (e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP))
+  }
+
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => trackPointer(e.clientX, e.clientY)
+    window.addEventListener('keydown', onZoomKey)
+    window.addEventListener('wheel', onZoomWheel, { passive: false })
+    window.addEventListener('mousemove', onMove)
+    return () => {
+      window.removeEventListener('keydown', onZoomKey)
+      window.removeEventListener('wheel', onZoomWheel)
+      window.removeEventListener('mousemove', onMove)
+      cancelAnimationFrame(focusRaf.current)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 受け口は最初に1回だけ付ける（中身は ref で最新を読む）
+  }, [])
+
+  // iframe の中（CiDAO のページ）にマウスやキーがあるときも拾う。
+  // 同じサイトのページだけ中に手が届く（他のサイトは安全のため触れないので、そのときは枠の外のマウスとボタンで操作する）
+  function attachToFrame() {
+    const frame = frameRef.current
+    try {
+      const w = frame?.contentWindow
+      if (!frame || !w || !w.document) return
+      w.addEventListener('keydown', onZoomKey)
+      w.addEventListener('wheel', onZoomWheel, { passive: false })
+      w.addEventListener('mousemove', (e: MouseEvent) => {
+        const r = frame.getBoundingClientRect()
+        const k = frame.offsetWidth ? r.width / frame.offsetWidth : 1 // 中の1pxが画面で何pxか
+        trackPointer(r.left + e.clientX * k, r.top + e.clientY * k)
+      })
+    } catch {
+      // 他のサイトのページ（中に触れない）
+    }
+  }
 
   function goHome() {
     setSrc('/')
@@ -158,6 +240,17 @@ export function PhoneFrame() {
     }
   }
 
+  // 画面での大きさ。画像で保存するあいだは1倍に戻して、スマホ全体を撮る
+  const shown = capturing ? 1 : zoom
+  const s = scale * shown
+  const devW = (SCREEN_W + BEZEL * 2) * s
+  const devH = (SCREEN_H + BEZEL * 2) * s
+  // はみ出した分だけ、マウスのある側が見えるように動かす（マウスが上端なら枠の上端、下端なら下端が見える）
+  const ovX = Math.max(0, devW - (typeof window === 'undefined' ? devW : window.innerWidth) + MARGIN)
+  const ovY = Math.max(0, devH - (typeof window === 'undefined' ? devH : window.innerHeight) + MARGIN)
+  const tx = shown > 1 ? ovX * (0.5 - focus.x) : 0
+  const ty = shown > 1 ? ovY * (0.5 - focus.y) : 0
+
   return (
     <div className="fixed inset-0 z-[10000] bg-[#0b1220] text-slate-100 overflow-hidden">
       {pc ? (
@@ -169,7 +262,7 @@ export function PhoneFrame() {
             style={{
               width: SCREEN_W + BEZEL * 2,
               height: SCREEN_H + BEZEL * 2,
-              transform: `scale(${scale})`,
+              transform: `translate(${tx}px, ${ty}px) scale(${s})`,
               transformOrigin: 'center center',
               borderRadius: 62,
               padding: BEZEL,
@@ -193,6 +286,7 @@ export function PhoneFrame() {
                 key={`phone-${nonce}`}
                 ref={frameRef}
                 src={src}
+                onLoad={attachToFrame}
                 title="表示中のページ"
                 style={{ width: SCREEN_W + sb, height: SCREEN_H - STATUS_H, border: 0, display: 'block', background: '#fff' }}
               />
@@ -227,6 +321,13 @@ export function PhoneFrame() {
           />
           <button type="submit" className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm hover:bg-blue-600">表示</button>
         </form>
+        {!pc && (
+          <div className="flex items-center gap-1" role="group" aria-label="スマホの拡大">
+            <button type="button" onClick={() => changeZoom(zoom - ZOOM_STEP)} disabled={zoom <= ZOOM_MIN} aria-label="縮小" title="縮小（− キー・Ctrl＋ホイール）" className="h-9 w-9 rounded-lg border border-slate-600 bg-slate-800 text-lg leading-none hover:bg-blue-600 disabled:opacity-40">−</button>
+            <button type="button" onClick={() => changeZoom(1)} title="1倍に戻す（0 キー）" className="h-9 min-w-[4.5rem] rounded-lg border border-slate-600 bg-slate-800 px-2 text-sm tabular-nums hover:bg-blue-600">{zoom.toFixed(2).replace(/0$/, '')}倍</button>
+            <button type="button" onClick={() => changeZoom(zoom + ZOOM_STEP)} disabled={zoom >= ZOOM_MAX} aria-label="拡大" title="拡大（＋ キー・Ctrl＋ホイール）" className="h-9 w-9 rounded-lg border border-slate-600 bg-slate-800 text-lg leading-none hover:bg-blue-600 disabled:opacity-40">＋</button>
+          </div>
+        )}
         <button type="button" onClick={() => setPc((v) => !v)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm hover:bg-blue-600">
           {pc ? 'スマホ表示' : 'PC表示'}
         </button>
