@@ -4,7 +4,7 @@
 // バスの印の位置は、時刻表（各バス停の時刻）とバス停の位置（あれば路線の形）から計算した「予測」。実際の位置ではない。
 // データは public/bus/network.json（scripts/bus/build_bus_data.py が GTFS から作る）。サーバーの処理は使わない。
 // 地図は病院マップ（HospitalMap）と同じ Leaflet（CDN）＋国土地理院の標準地図。
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Bus3D, type Bus3DBus, type Bus3DLine } from './Bus3D'
 import { MAX_TRANSFERS, WALK_MAX_M, buildNeighbors, searchJourneyOptions, type Journey } from './journey'
 
@@ -246,6 +246,77 @@ function favSubscribe(fn: () => void) {
   }
 }
 
+// バス停の名前を比べやすくする（全角・半角、カタカナ・ひらがな、空白の違いを無くす）
+function normName(s: string): string {
+  return s
+    .normalize('NFKC')
+    .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/\s/g, '')
+    .toLowerCase()
+}
+
+// バス停を選ぶ欄。名前の一部を入れると一覧が絞られ、6件以下なら候補を大きなボタンで出す。地図からも選べる
+const PICK_SHOW_MAX = 6
+function StopPicker({ label, value, names, selectClass, onPick, onMap, testId }: { label: string; value: string; names: string[]; selectClass: string; onPick: (name: string) => void; onMap: () => void; testId: string }) {
+  const [q, setQ] = useState('')
+  const key = normName(q)
+  const hits = useMemo(() => (key ? names.filter((n) => normName(n).includes(key)) : names), [names, key])
+  const choose = (n: string) => {
+    onPick(n)
+    setQ('')
+  }
+  return (
+    <div className="space-y-2" data-testid={testId}>
+      <label className="block text-lg font-bold text-slate-800 dark:text-slate-100">
+        {label}
+        <select className={selectClass} value={value} onChange={(e) => choose(e.target.value)}>
+          <option value="">{key ? `（えらぶ・${hits.length}件）` : '（えらぶ）'}</option>
+          {value && !hits.includes(value) ? <option value={value}>{value}</option> : null}
+          {hits.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="flex gap-2">
+        <input
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="名前で絞りこむ"
+          aria-label={`${label}を名前で絞る`}
+          enterKeyHint="search"
+          className="min-h-12 min-w-0 flex-1 rounded-lg border-2 border-slate-300 bg-white px-3 text-lg text-slate-900 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+        />
+        <button type="button" onClick={onMap} className="min-h-12 shrink-0 rounded-lg border-2 border-slate-400 bg-white px-3 text-base font-bold text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+          🗺 地図で
+        </button>
+      </div>
+      {key ? (
+        hits.length === 0 ? (
+          <p className="text-base text-slate-700 dark:text-slate-200">「{q}」が入っているバス停はありません。漢字の名前は、漢字で入れてください。</p>
+        ) : hits.length <= PICK_SHOW_MAX ? (
+          <div className="flex flex-wrap gap-2" aria-label="見つかったバス停">
+            {hits.map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => choose(n)}
+                className="min-h-12 rounded-lg border-2 border-sky-600 bg-sky-50 px-3 text-lg font-bold text-sky-900 dark:border-sky-500 dark:bg-sky-950 dark:text-sky-100"
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="text-base text-slate-700 dark:text-slate-200">{hits.length}か所あります。上の一覧からえらぶか、もう少し入れてください。</p>
+        )
+      ) : null}
+    </div>
+  )
+}
+
 export function BusMap() {
   const [net, setNet] = useState<Network | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -283,6 +354,11 @@ export function BusMap() {
   const resultEl = useRef<HTMLDivElement>(null)
   // 地図・そのほか（初めは閉じておく。お年寄りが迷わないよう、画面の初めは「さがす」と「時刻表」だけ）
   const [mapOpen, setMapOpen] = useState(false)
+  // 地図で選ぶ先（①乗る／②降りる／時刻表）。null＝ふだん（地図で押したバス停は時刻表に出す）
+  const [pickFor, setPickFor] = useState<'from' | 'to' | 'stop' | null>(null)
+  const pickRef = useRef<'from' | 'to' | 'stop' | null>(null)
+  const searchEl = useRef<HTMLElement>(null)
+  const pickBannerEl = useRef<HTMLDivElement>(null)
   const mapEl = useRef<HTMLDivElement>(null)
   const panelEl = useRef<HTMLDivElement>(null)
   // 路線全体が入る範囲。地図の大きさが決まる前に合わせると引きすぎるので、大きさが変わったら（利用者が触るまでは）合わせ直す
@@ -623,6 +699,37 @@ export function BusMap() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, net, mapOpen])
 
+  // 地図で押したバス停を、選んでいる欄（①乗る／②降りる／時刻表）へ入れて、その欄へ戻る
+  const chooseFromMap = useCallback((name: string) => {
+    const f = pickRef.current
+    pickRef.current = null
+    setPickFor(null)
+    if (f === 'from' || f === 'to') {
+      if (f === 'from') setFromName(name)
+      else setToName(name)
+      setQuery(null)
+      window.setTimeout(() => searchEl.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
+      return
+    }
+    setStopName(name)
+    setShowAll(false)
+    // 時刻の欄を、画面の上のほうへ出す（下端だと、下のメニューの帯に隠れる）
+    window.setTimeout(() => panelEl.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
+  }, [])
+  function startPick(f: 'from' | 'to' | 'stop') {
+    pickRef.current = f
+    setPickFor(f)
+    setMapOpen(true)
+    window.setTimeout(() => pickBannerEl.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120)
+  }
+  function cancelPick() {
+    const f = pickRef.current
+    pickRef.current = null
+    setPickFor(null)
+    const back = f === 'stop' ? panelEl.current : searchEl.current
+    back?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
   // 地図を押したら、いちばん近いバス停をえらぶ（丸そのものに当たらなくても、近くなら選べる）
   useEffect(() => {
     const m = ref.current
@@ -640,16 +747,13 @@ export function BusMap() {
         }
       }
       if (!best) return
-      setStopName(best.name)
-      setShowAll(false)
-      // 時刻の欄を、画面の上のほうへ出す（下端だと、下のメニューの帯に隠れる）
-      panelEl.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      chooseFromMap(best.name)
     }
     m.map.on('click', onClick)
     return () => {
       m.map.off('click', onClick)
     }
-  }, [ready, net, visibleStops])
+  }, [ready, net, visibleStops, chooseFromMap])
 
   // 選んだバス停を目立たせる
   useEffect(() => {
@@ -900,44 +1004,32 @@ export function BusMap() {
           でご確認ください。
         </p>
       ) : null}
-      <section aria-label="乗り方をさがす" className="space-y-4 rounded-lg border-2 border-sky-200 bg-white p-4 dark:border-sky-900 dark:bg-slate-900">
+      <section ref={searchEl} aria-label="乗り方をさがす" className="scroll-mt-20 space-y-4 rounded-lg border-2 border-sky-200 bg-white p-4 dark:border-sky-900 dark:bg-slate-900">
         <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">🧭 乗り方をさがす</h2>
-        <label className="block text-lg font-bold text-slate-800 dark:text-slate-100">
-          ① 乗るバス停
-          <select
-            className={bigSelect}
-            value={fromName}
-            onChange={(e) => {
-              setFromName(e.target.value)
-              setQuery(null)
-            }}
-          >
-            <option value="">（えらぶ）</option>
-              {stopNames.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-          </select>
-        </label>
-        <label className="block text-lg font-bold text-slate-800 dark:text-slate-100">
-          ② 降りるバス停
-          <select
-            className={bigSelect}
-            value={toName}
-            onChange={(e) => {
-              setToName(e.target.value)
-              setQuery(null)
-            }}
-          >
-            <option value="">（えらぶ）</option>
-              {stopNames.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-          </select>
-        </label>
+        <StopPicker
+          label="① 乗るバス停"
+          testId="pick-from"
+          value={fromName}
+          names={stopNames}
+          selectClass={bigSelect}
+          onPick={(n) => {
+            setFromName(n)
+            setQuery(null)
+          }}
+          onMap={() => startPick('from')}
+        />
+        <StopPicker
+          label="② 降りるバス停"
+          testId="pick-to"
+          value={toName}
+          names={stopNames}
+          selectClass={bigSelect}
+          onPick={(n) => {
+            setToName(n)
+            setQuery(null)
+          }}
+          onMap={() => startPick('to')}
+        />
         {fromName && toName ? (
           <button
             type="button"
@@ -1100,21 +1192,7 @@ export function BusMap() {
             </div>
           </div>
         ) : null}
-        <label className="block text-lg font-bold text-slate-800 dark:text-slate-100">
-          バス停をえらぶ
-          <select
-            className={bigSelect}
-            value={stopName ?? ''}
-            onChange={(e) => pickStop(e.target.value)}
-          >
-            <option value="">（えらぶ）</option>
-            {stopNames.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
+        <StopPicker label="バス停をえらぶ" testId="pick-stop" value={stopName ?? ''} names={stopNames} selectClass={bigSelect} onPick={pickStop} onMap={() => startPick('stop')} />
 
         {stopName ? (
           <div className="space-y-3">
@@ -1174,7 +1252,14 @@ export function BusMap() {
 
       <details
         open={mapOpen}
-        onToggle={(e) => setMapOpen(e.currentTarget.open)}
+        onToggle={(e) => {
+          const open = e.currentTarget.open
+          setMapOpen(open)
+          if (!open && pickRef.current) {
+            pickRef.current = null
+            setPickFor(null)
+          }
+        }}
         className="rounded-lg border-2 border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
         data-testid="bus-more"
       >
@@ -1229,6 +1314,16 @@ export function BusMap() {
             </button>
           </div>
           {geoMsg ? <p className="rounded bg-amber-50 px-2 py-1 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{geoMsg}</p> : null}
+          {pickFor ? (
+            <div ref={pickBannerEl} className="scroll-mt-20 flex flex-wrap items-center gap-2 rounded-lg border-2 border-sky-600 bg-sky-50 p-3 dark:border-sky-500 dark:bg-sky-950" data-testid="pick-banner">
+              <p className="min-w-0 flex-1 text-lg font-bold text-sky-950 dark:text-sky-50">
+                👆 {pickFor === 'from' ? '乗るバス停' : pickFor === 'to' ? '降りるバス停' : '時刻表を見るバス停'}を、地図の白い丸を押してえらんでください
+              </p>
+              <button type="button" onClick={cancelPick} className="min-h-12 shrink-0 rounded-lg border-2 border-slate-400 bg-white px-4 text-base font-bold text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                やめる
+              </button>
+            </div>
+          ) : null}
           <div className="relative">
             {/* 地図の上に常に出す注釈：バスの印は実際の位置ではない */}
             <p className="pointer-events-none absolute left-2 top-2 z-[1000] ml-10 rounded-md bg-amber-100/95 px-2 py-1 text-xs font-bold leading-snug text-amber-950 shadow">
@@ -1244,15 +1339,12 @@ export function BusMap() {
                 here={here}
                 focusN={focusN}
                 resetN={resetN}
-                onPickStop={(name) => {
-                  setStopName(name)
-                  setShowAll(false)
-                }}
+                onPickStop={chooseFromMap}
               />
             ) : null}
           </div>
           <p className="text-sm text-slate-600 dark:text-slate-300">
-            {clock ? `いま走っている予定のバス：${buses.length}台（${hm(clock.sec)} 現在）。` : ''}{view === 'flat' ? '白い丸がバス停です。押すと、下に時刻表が出ます。拡大・縮小は、2本指でひろげる（スマホ）か、ホイール（パソコン）で。青い丸は現在地です（この端末の中だけで使い、どこにも送りません）。' : ''}
+            {clock ? `いま走っている予定のバス：${buses.length}台（${hm(clock.sec)} 現在）。` : ''}{view === 'flat' ? '白い丸がバス停です。押すと、上の時刻表に出ます。拡大・縮小は、2本指でひろげる（スマホ）か、ホイール（パソコン）で。青い丸は現在地です（この端末の中だけで使い、どこにも送りません）。' : ''}
           </p>
 
           {(showArea || showShops) && analysisErr ? <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">分析のデータを読み込めませんでした。</p> : null}
