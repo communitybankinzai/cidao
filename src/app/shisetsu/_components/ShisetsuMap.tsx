@@ -83,6 +83,7 @@ type SMap = {
   remove(): void
   fitBounds(b: [number, number][], o?: object): unknown
   getBounds(): { contains(c: [number, number]): boolean }
+  on(ev: string, fn: () => void): unknown
 }
 type SLeaflet = {
   map(el: HTMLElement, o?: object): SMap
@@ -149,8 +150,11 @@ export function ShisetsuMap() {
   const [ready, setReady] = useState(false)
   const mapEl = useRef<HTMLDivElement>(null)
   const ref = useRef<{ L: SLeaflet; map: SMap; markers: Map<string, SMarker> } | null>(null)
-  // 地図に触れた（動かした・拡大した・点を押した）あとは、種類を切り替えても見ている範囲を保つ
-  const touched = useRef(false)
+  // 種類を切り替えても、見ている地図の位置はそのまま（全体に合わせるのは最初の1回だけ）
+  const placed = useRef(false)
+  const pointsRef = useRef<[number, number][]>([])
+  // 今の範囲に、選んだ種類の点が1つも入っていない
+  const [noneInView, setNoneInView] = useState(false)
   const counts = useMemo(() => countByCat(), [])
   const list = useMemo(() => shisetsuOf(cat), [cat])
   const meta = SHISETSU_CATS.find((c) => c.key === cat)!
@@ -166,10 +170,6 @@ export function ShisetsuMap() {
   useEffect(() => {
     let cancelled = false
     let ro: ResizeObserver | null = null
-    let el: HTMLDivElement | null = null
-    const markTouched = () => {
-      touched.current = true
-    }
     loadLeaflet()
       .then((L) => {
         if (cancelled || !mapEl.current) return
@@ -183,8 +183,10 @@ export function ShisetsuMap() {
         ref.current = { L, map, markers: new Map() }
         ro = new ResizeObserver(() => map.invalidateSize())
         ro.observe(mapEl.current)
-        el = mapEl.current
-        el.addEventListener('pointerdown', markTouched)
+        map.on('moveend', () => {
+          const view = map.getBounds()
+          setNoneInView(pointsRef.current.length > 0 && !pointsRef.current.some((p) => view.contains(p)))
+        })
         setReady(true)
       })
       .catch(() => {
@@ -193,7 +195,6 @@ export function ShisetsuMap() {
     return () => {
       cancelled = true
       ro?.disconnect()
-      el?.removeEventListener('pointerdown', markTouched)
       ref.current?.map.remove()
       ref.current = null
     }
@@ -212,19 +213,29 @@ export function ShisetsuMap() {
       const marker = r.L.circleMarker(c, { radius: 8, color: '#ffffff', weight: 2, fillColor: meta.color, fillOpacity: 0.95 })
       r.markers.set(s.id, marker.addTo(r.map).bindPopup(popupHtml(s), { maxWidth: 260 }))
     }
-    // 地図に触れたあとは見ている範囲を保つ。新しい種類の点が1つも見えないときだけ全体に合わせる
-    if (touched.current) {
-      const view = r.map.getBounds()
-      if (pts.some((p) => view.contains(p))) return
+    pointsRef.current = pts
+    // 最初の1回だけ全体に合わせる。あとは種類を切り替えても同じ位置のまま、点だけ入れ替える
+    if (!placed.current) {
+      placed.current = true
+      fitAll()
+      return
     }
+    const view = r.map.getBounds()
+    setNoneInView(pts.length > 0 && !pts.some((p) => view.contains(p)))
+  }, [list, ready, meta.color])
+
+  // 選んでいる種類の点がすべて入るように合わせる
+  function fitAll() {
+    const r = ref.current
+    const pts = pointsRef.current
+    if (!r) return
     if (pts.length > 1) r.map.fitBounds(pts, { padding: [24, 24], maxZoom: 15 })
     else if (pts.length === 1) r.map.setView(pts[0], 15)
-  }, [list, ready, meta.color])
+  }
 
   function showOnMap(s: Shisetsu) {
     const r = ref.current
     if (!r) return
-    touched.current = true
     r.map.setView([s.lat, s.lon], 16)
     r.markers.get(s.id)?.openPopup()
     mapEl.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -302,7 +313,22 @@ export function ShisetsuMap() {
           <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{mapError}</p>
         ) : (
           // isolate：Leaflet の点（z-index 400 台）が画面下の固定メニューの上に出ないよう、重なり順を地図の中に閉じ込める
-          <div ref={mapEl} className="isolate h-[60vh] min-h-80 w-full overflow-hidden rounded-3xl border-4 shadow-sm" style={{ borderColor: CBI_NAVY }} />
+          <div className="relative">
+            <div ref={mapEl} className="isolate h-[60vh] min-h-80 w-full overflow-hidden rounded-3xl border-4 shadow-sm" style={{ borderColor: CBI_NAVY }} />
+            {noneInView && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-8 z-10 flex justify-center px-6">
+                <button
+                  type="button"
+                  data-instant="true"
+                  onClick={fitAll}
+                  className="pointer-events-auto min-h-11 rounded-full px-4 py-2 text-sm font-bold text-white shadow-lg"
+                  style={{ background: CBI_NAVY }}
+                >
+                  この範囲に{meta.label}はありません・全体を見る
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
