@@ -277,6 +277,12 @@ export function BusMap() {
   const [fromName, setFromName] = useState('')
   const [toName, setToName] = useState('')
   const [planTime, setPlanTime] = useState('') // 空＝いま
+  const [timeMode, setTimeMode] = useState<'now' | 'set'>('now')
+  // ［さがす］を押したときの条件。押すまでは結果を出さない（入れ直したら消す）
+  const [query, setQuery] = useState<{ from: string; to: string; depart: number; day: 'today' | 'tomorrow'; byNow: boolean } | null>(null)
+  const resultEl = useRef<HTMLDivElement>(null)
+  // 地図・そのほか（初めは閉じておく。お年寄りが迷わないよう、画面の初めは「さがす」と「時刻表」だけ）
+  const [mapOpen, setMapOpen] = useState(false)
   const mapEl = useRef<HTMLDivElement>(null)
   const panelEl = useRef<HTMLDivElement>(null)
   // 路線全体が入る範囲。地図の大きさが決まる前に合わせると引きすぎるので、大きさが変わったら（利用者が触るまでは）合わせ直す
@@ -479,7 +485,8 @@ export function BusMap() {
     }
     if (bounds.length) {
       fitRef.current = { bounds, touched: false }
-      m.map.fitBounds(bounds, { padding: [24, 24], animate: false })
+      // 地図を閉じている間は大きさが0なので合わせない（開いたときに ResizeObserver が合わせる）
+      if (mapEl.current && mapEl.current.clientWidth > 0) m.map.fitBounds(bounds, { padding: [24, 24], animate: false })
     }
   }, [ready, net, selRoutes, visibleStops, colorOf, stopById, routeById])
 
@@ -607,14 +614,14 @@ export function BusMap() {
     }
   }, [ready, showMobile, mobile])
 
-  // 開いたときに1回だけ、現在地へ寄せる（路線の線を描いたあと）
+  // 地図を初めて開いたときに1回だけ、現在地へ寄せる（路線の線を描いたあと。閉じている間は位置の許可を聞かない）
   useEffect(() => {
-    if (!ready || !net || locatedOnce.current) return
+    if (!ready || !net || !mapOpen || locatedOnce.current) return
     locatedOnce.current = true
     const id = window.setTimeout(() => locate(true), 300)
     return () => window.clearTimeout(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, net])
+  }, [ready, net, mapOpen])
 
   // 地図を押したら、いちばん近いバス停をえらぶ（丸そのものに当たらなくても、近くなら選べる）
   useEffect(() => {
@@ -740,16 +747,51 @@ export function BusMap() {
   // 乗り方の案（会社をまたいだ乗り継ぎも含む。計算は端末の中だけ）
   const neighbors = useMemo(() => buildNeighbors(net?.stops ?? []), [net])
   const nowMinute = clock ? Math.floor(clock.sec / 60) * 60 : null
-  const planDepart = useMemo(() => {
-    const m = /^(\d{1,2}):(\d{2})$/.exec(planTime)
-    if (m) return Number(m[1]) * 3600 + Number(m[2]) * 60
-    return nowMinute
-  }, [planTime, nowMinute])
-  const plans = useMemo<Journey[] | null>(() => {
-    if (!net || !fromName || !toName || fromName === toName || planDepart == null) return null
+  // あすの便（最終便のあとに「あすの始発をさがす」で使う）
+  const tomorrow = useMemo(() => {
+    if (!ymd) return null
+    const d = new Date(Date.UTC(Number(ymd.slice(0, 4)), Number(ymd.slice(4, 6)) - 1, Number(ymd.slice(6, 8)) + 1))
+    const ymd2 = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`
+    return { ymd: ymd2, dow: (dow + 1) % 7, label: `${d.getUTCMonth() + 1}月${d.getUTCDate()}日` }
+  }, [ymd, dow])
+  const tomorrowTrips = useMemo(() => {
+    if (!net || !tomorrow) return []
+    return net.trips.filter((t) => serviceRuns(net.services[t.service], tomorrow.ymd, tomorrow.dow))
+  }, [net, tomorrow])
+  // 時刻を入れている路線が通るバス停（京成バスなど、線とバス停だけの路線しか通らないバス停は、乗り方の案が出ない）
+  const timedStopIds = useMemo(() => {
+    const out = new Set<string>()
+    for (const t of net?.trips ?? []) {
+      if (routeById.get(t.route)?.noTimes) continue
+      t.st.forEach((x) => out.add(x[0]))
+    }
+    return out
+  }, [net, routeById])
+  type PlanWhy = 'noTimes' | 'ended' | 'notToday' | 'none' | null
+  const result = useMemo<{ plans: Journey[]; why: PlanWhy; names: string[] } | null>(() => {
+    if (!net || !query) return null
     const ids = (name: string) => net.stops.filter((s) => s.name === name).map((s) => s.id)
-    return searchJourneyOptions(todayTrips, neighbors, ids(fromName), ids(toName), planDepart, 3)
-  }, [net, fromName, toName, planDepart, todayTrips, neighbors])
+    const from = ids(query.from)
+    const to = ids(query.to)
+    const plans = searchJourneyOptions(query.day === 'tomorrow' ? tomorrowTrips : todayTrips, neighbors, from, to, query.depart, 3)
+    if (plans.length) return { plans, why: null, names: [] }
+    // 見つからなかった理由を1つだけ出す
+    const names = [query.from, query.to].filter((n) => !net.stops.some((s) => s.name === n && timedStopIds.has(s.id)))
+    if (names.length) return { plans, why: 'noTimes', names }
+    if (query.day === 'today') {
+      if (searchJourneyOptions(todayTrips, neighbors, from, to, 0, 1).length) return { plans, why: 'ended', names: [] }
+      if (searchJourneyOptions(tomorrowTrips, neighbors, from, to, 0, 1).length) return { plans, why: 'notToday', names: [] }
+    }
+    return { plans, why: 'none', names: [] }
+  }, [net, query, todayTrips, tomorrowTrips, neighbors, timedStopIds])
+  function startSearch(day: 'today' | 'tomorrow') {
+    if (!fromName || !toName || fromName === toName) return
+    const m = /^(\d{1,2}):(\d{2})$/.exec(planTime)
+    const byNow = timeMode === 'now' || !m
+    const depart = day === 'tomorrow' ? 0 : byNow ? (nowMinute ?? 0) : Number(m[1]) * 3600 + Number(m[2]) * 60
+    setQuery({ from: fromName, to: toName, depart, day, byNow })
+    window.setTimeout(() => resultEl.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
+  }
 
   const stopNoTimeLines = useMemo(() => {
     if (!net || !stopName) return []
@@ -816,6 +858,10 @@ export function BusMap() {
     if (s) ref.current?.map.panTo([s.lat, s.lon])
   }
 
+  const bigSelect = 'mt-1 block min-h-14 w-full rounded-lg border-2 border-slate-400 bg-white px-3 text-lg font-semibold text-slate-900 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100'
+  const bigToggle = (on: boolean) =>
+    `min-h-14 rounded-xl border-2 text-xl font-bold ${on ? 'border-sky-700 bg-sky-700 text-white' : 'border-slate-400 bg-white text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'}`
+  const hhmm = (sec: number) => `${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`
   const chip = (on: boolean) =>
     `min-h-11 shrink-0 whitespace-nowrap rounded-full border px-4 py-2 text-base font-semibold ${on ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900' : 'border-slate-300 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100'}`
 
@@ -845,244 +891,7 @@ export function BusMap() {
           </ul>
         </section>
       ) : null}
-      {mapError ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{mapError}</p> : null}
-      <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="地図の見え方（横に送れます）">
-        <button type="button" className={chip(view === 'flat')} onClick={() => setView('flat')}>
-          🗺 平面
-        </button>
-        <button type="button" className={chip(view === 'solid')} onClick={() => setView('solid')}>
-          🏔 立体
-        </button>
-        <button type="button" className={chip(false)} onClick={() => locate(false)}>
-          📍 現在地
-        </button>
-        <button type="button" className={chip(false)} onClick={showAllRoutes}>
-          🗾 全体
-        </button>
-        <button
-          type="button"
-          className={chip(showArea)}
-          onClick={() => {
-            setShowArea((v) => !v)
-            setView('flat')
-          }}
-        >
-          📊 不便なエリア
-        </button>
-        <button
-          type="button"
-          className={chip(showShops)}
-          onClick={() => {
-            setShowShops((v) => !v)
-            setView('flat')
-          }}
-        >
-          🛒 スーパー
-        </button>
-        <button
-          type="button"
-          className={chip(showMobile)}
-          onClick={() => {
-            setShowMobile((v) => !v)
-            setView('flat')
-          }}
-        >
-          🚚 移動販売
-        </button>
-      </div>
-      {geoMsg ? <p className="rounded bg-amber-50 px-2 py-1 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{geoMsg}</p> : null}
-      <div className="relative">
-        {/* 地図の上に常に出す注釈：バスの印は実際の位置ではない */}
-        <p className="pointer-events-none absolute left-2 top-2 z-[1000] ml-10 rounded-md bg-amber-100/95 px-2 py-1 text-xs font-bold leading-snug text-amber-950 shadow">
-          🚌 バスの位置は予測です（時刻表から計算・実際の位置ではありません）
-        </p>
-        <div ref={mapEl} className={`h-[55vh] min-h-[320px] w-full overflow-hidden rounded-lg border border-slate-300 dark:border-slate-700${view === 'flat' ? '' : ' hidden'}`} />
-        {view === 'solid' ? (
-          <Bus3D
-            stops={stops3d}
-            lines={lines3d}
-            buses={buses3d}
-            selectedStop={stopName}
-            here={here}
-            focusN={focusN}
-            resetN={resetN}
-            onPickStop={(name) => {
-              setStopName(name)
-              setShowAll(false)
-            }}
-          />
-        ) : null}
-      </div>
-      <p className="text-sm text-slate-600 dark:text-slate-300">
-        {clock ? `いま走っている予定のバス：${buses.length}台（${hm(clock.sec)} 現在）。` : ''}{view === 'flat' ? '白い丸がバス停です。押すと、下に時刻表が出ます。拡大・縮小は、2本指でひろげる（スマホ）か、ホイール（パソコン）で。青い丸は現在地です（この端末の中だけで使い、どこにも送りません）。' : ''}
-      </p>
-
-      {(showArea || showShops) && analysisErr ? <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">分析のデータを読み込めませんでした。</p> : null}
-      {showArea && analysis ? (
-        <section aria-label="移動が不便なエリア" data-testid="bus-area" className="space-y-2 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">📊 移動が不便なエリア（250m四方ごと・印西市内）</h3>
-          <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">色の付いた区画を押すと、人口と、バス停・駅・スーパーまでの距離が出ます。人が住んでいる区画だけを数えています。</p>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[340px] border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-slate-300 text-left text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
-                  <th className="py-1 pr-2 font-semibold">区分</th>
-                  <th className="py-1 pr-2 text-right font-semibold">人口</th>
-                  <th className="py-1 pr-2 text-right font-semibold">65歳以上</th>
-                  <th className="py-1 text-right font-semibold">75歳以上</th>
-                </tr>
-              </thead>
-              <tbody>
-                {AREA_ORDER.map((k) => {
-                  const v = analysis.summary[k]
-                  return (
-                    <tr key={k} className="border-b border-slate-100 align-top dark:border-slate-800">
-                      <td className="py-1.5 pr-2">
-                        <span aria-hidden className="mr-1 inline-block h-3 w-3 rounded-sm align-middle" style={{ background: AREA_STYLE[k].color, opacity: k === 'ok' ? 0.5 : 1 }} />
-                        <span className="font-semibold text-slate-900 dark:text-slate-100">{AREA_STYLE[k].label}</span>
-                        <span className="block text-xs leading-snug text-slate-500 dark:text-slate-400">{AREA_STYLE[k].note}</span>
-                      </td>
-                      <td className="py-1.5 pr-2 text-right tabular-nums">
-                        {v.pop.toLocaleString()}人<span className="block text-xs text-slate-500">{((v.pop * 100) / Math.max(1, analysis.total.pop)).toFixed(1)}%</span>
-                      </td>
-                      <td className="py-1.5 pr-2 text-right tabular-nums">{v.p65.toLocaleString()}人</td>
-                      <td className="py-1.5 text-right tabular-nums">{v.p75.toLocaleString()}人</td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-          <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            <li>運営（市民活動団体）の試算です。印西市の公式の判定ではありません。市の計画の「バス停300m・駅1km」の目安を参考にしていますが、市街化調整区域かどうかなどは入れていません。</li>
-            <li>本数を数えているのは、ふれあいバス・宗像路線・六合路線だけです。京成バスなどは、バス停の位置（2022年）だけを使っています（水色の区分）。</li>
-            <li>距離は、区画の中心からまっすぐ測ったものです。坂や、実際に歩く道のりは入っていません。</li>
-            <li>人口：国勢調査（令和2年）の250m四方の集計（e-Stat）。人数の少ない区画は、数字が隠されていて0になることがあります。{analysis.builtAt} 計算。</li>
-          </ul>
-        </section>
-      ) : null}
-      {showShops && analysis ? (
-        <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">🛒 スーパー {analysis.shops.length}か所（印西市と、市境から近い店）。出典：© OpenStreetMap contributors。載っていない店・閉店した店があるかもしれません。移動スーパーの来る場所は、まだ載せていません。</p>
-      ) : null}
-
-      {showMobile && mobileErr ? <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">移動販売のデータを読み込めませんでした。</p> : null}
-      {showMobile && mobile ? (
-        <section aria-label="移動販売" data-testid="bus-mobile" className="space-y-2 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
-          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">🚚 移動販売が来る場所と日時</h3>
-          <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-            市の資料（{mobile.asOf}）から、運営が写したものです。{mobile.note}
-          </p>
-          {DAY_ORDER.map((d, di) => {
-            const list = mobile.items.filter((it) => dayRank(it.day) === di).sort((a, b) => a.time.padStart(12, '0').localeCompare(b.time.padStart(12, '0')))
-            if (!list.length) return null
-            return (
-              <details key={d} className="rounded-lg border border-slate-200 dark:border-slate-700">
-                <summary className="min-h-11 cursor-pointer px-3 py-2 text-base font-semibold text-slate-900 dark:text-slate-100">
-                  {d}（{list.length}か所）
-                </summary>
-                <ul className="divide-y divide-slate-100 px-3 pb-2 dark:divide-slate-800">
-                  {list.map((it) => (
-                    <li key={it.op + it.day + it.time + it.place} className="py-2 text-sm leading-relaxed text-slate-800 dark:text-slate-100">
-                      <div>
-                        <b className="tabular-nums">{it.time}</b> {it.place}
-                        {it.day !== d ? <span className="ml-1 text-xs text-slate-500">（{it.day}）</span> : null}
-                      </div>
-                      <div className="text-xs text-slate-600 dark:text-slate-300">
-                        {it.op}
-                        <a href={`tel:${it.tel.replace(/[^0-9]/g, '')}`} className="ml-2 font-semibold text-sky-700 underline dark:text-sky-300">
-                          📞 {it.tel}
-                        </a>
-                        {it.lat != null ? (
-                          <button
-                            type="button"
-                            className="ml-2 rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold dark:border-slate-600"
-                            onClick={() => {
-                              fitRef.current.touched = true
-                              ref.current?.map.setView([it.lat as number, it.lon as number], 16, { animate: false })
-                              mapEl.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-                            }}
-                          >
-                            地図で見る{it.approx ? '（おおよそ）' : ''}
-                          </button>
-                        ) : (
-                          <span className="ml-2 text-amber-700 dark:text-amber-300">地図の位置は確認中</span>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )
-          })}
-          <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            出典：
-            <a href="https://www.city.inzai.lg.jp/0000016245.html" target="_blank" rel="noopener noreferrer" className="mx-1 underline">
-              印西市 社会資源マップ 第4版
-            </a>
-            ・
-            <a href="https://www.city.inzai.lg.jp/0000021841.html" target="_blank" rel="noopener noreferrer" className="mx-1 underline">
-              市のお知らせ（平賀学園台の移動スーパー）
-            </a>
-            。お宅を1件ずつ回る販売は載せていません。地図の印は、近くのバス停や町の代表点に置いたものが多く、販売の場所そのものではありません。
-          </p>
-        </section>
-      ) : null}
-
-      <section aria-label="路線をえらぶ" className="space-y-1">
-        <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">路線をえらぶ（バス会社ごと。会社名を押すと、その会社の路線だけを出します）</div>
-        <div className="pb-1">
-          <button type="button" className={chip(routeId === 'all')} onClick={() => setRouteId('all')}>
-            すべての路線
-          </button>
-        </div>
-        {groups.map((g) => {
-          const key = AGENCY_PREFIX + g.agency
-          const on = routeId === key
-          return (
-            <div key={g.agency} className="space-y-1 border-t border-slate-200 pt-2 dark:border-slate-700">
-              <button
-                type="button"
-                aria-pressed={on}
-                onClick={() => setRouteId(on ? 'all' : key)}
-                className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm font-semibold ${on ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-700 dark:text-slate-200'}`}
-              >
-                <span aria-hidden>🏢</span>
-                <span className="min-w-0 flex-1">{g.agency}</span>
-                <span className="shrink-0 text-xs font-normal opacity-80">{on ? 'この会社だけ表示中' : `${g.routes.length}路線`}</span>
-              </button>
-              {g.routes.every((r) => r.noTimes) ? (
-                <p className="px-2 text-xs leading-relaxed text-amber-800 dark:text-amber-200">
-                  線とバス停だけです。時刻表は入れていません（バスの印・乗り継ぎの案にも出ません）。時刻は
-                  <a href={KEISEI_TIMETABLE_URL} target="_blank" rel="noopener noreferrer" className="mx-1 font-semibold underline">
-                    京成バスの時刻表検索
-                  </a>
-                  でご確認ください。線とバス停は2024年10月のデータです。
-                </p>
-              ) : null}
-              <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-2">
-                {g.routes.map((r) => (
-                  <button key={r.id} type="button" className={`${chip(routeId === r.id)} shrink-0 whitespace-nowrap`} onClick={() => setRouteId(r.id)}>
-                    <span aria-hidden className="mr-2 inline-block h-3 w-3 rounded-full align-middle" style={{ background: colorOf.get(r.id) }} />
-                    {r.name.replace(/^ふれあいバス /, '')}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )
-        })}
-        <p className="border-t border-slate-200 pt-2 text-xs leading-relaxed text-slate-600 dark:border-slate-700 dark:text-slate-300">
-          京成バス千葉セントラル（旧ちばレインボーバス）は、線とバス停だけを出しています。時刻表は準備中です。北総循環線など、新しい線はまだ入っていません。
-        </p>
-      </section>
-
-      <p className="text-xs leading-relaxed text-amber-800 dark:text-amber-200">
-        🚌 バスの印は、時刻表から計算した「予測の位置」です。実際の遅れは反映されません。
-        {clock?.fixed ? `（確認用：${clock.ymd} ${hm(clock.sec)} の表示）` : ''}
-      </p>
-
-      {notice.items.length ? null : notice.status === 'ok' && notice.checkedAt ? (
-        <p className="text-xs text-slate-500 dark:text-slate-400">市の公共交通の運行情報：いま出ているお知らせはありません（最終確認 {jstStamp(notice.checkedAt)}）。遅れの情報は出ません。</p>
-      ) : notice.status === 'error' ? (
+      {notice.items.length ? null : notice.status === 'error' ? (
         <p className="text-xs text-amber-800 dark:text-amber-200">
           市の運行情報を確認できませんでした。運休などは、
           <a href="https://www.city.inzai.lg.jp/0000022520.html" target="_blank" rel="noopener noreferrer" className="mx-1 font-semibold underline">
@@ -1091,112 +900,194 @@ export function BusMap() {
           でご確認ください。
         </p>
       ) : null}
-      <section aria-label="乗り方をさがす" className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-        <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">🧭 乗り方をさがす</h3>
-        <p className="text-sm text-slate-600 dark:text-slate-300">乗るバス停と降りるバス停をえらぶと、いちばん早く着く乗り方を出します。バス会社がちがっても、乗り継ぎの案を出します。</p>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
-            乗るバス停
-            <select className="mt-1 block min-h-12 w-full rounded-lg border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-950" value={fromName} onChange={(e) => setFromName(e.target.value)}>
-              <option value="">（えらぶ）</option>
+      <section aria-label="乗り方をさがす" className="space-y-4 rounded-lg border-2 border-sky-200 bg-white p-4 dark:border-sky-900 dark:bg-slate-900">
+        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">🧭 乗り方をさがす</h2>
+        <label className="block text-lg font-bold text-slate-800 dark:text-slate-100">
+          ① 乗るバス停
+          <select
+            className={bigSelect}
+            value={fromName}
+            onChange={(e) => {
+              setFromName(e.target.value)
+              setQuery(null)
+            }}
+          >
+            <option value="">（えらぶ）</option>
               {stopNames.map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
-            降りるバス停
-            <select className="mt-1 block min-h-12 w-full rounded-lg border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-950" value={toName} onChange={(e) => setToName(e.target.value)}>
-              <option value="">（えらぶ）</option>
+          </select>
+        </label>
+        <label className="block text-lg font-bold text-slate-800 dark:text-slate-100">
+          ② 降りるバス停
+          <select
+            className={bigSelect}
+            value={toName}
+            onChange={(e) => {
+              setToName(e.target.value)
+              setQuery(null)
+            }}
+          >
+            <option value="">（えらぶ）</option>
               {stopNames.map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>
               ))}
-            </select>
-          </label>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={chip(planTime === '')} onClick={() => setPlanTime('')}>
-            いま出る
+          </select>
+        </label>
+        {fromName && toName ? (
+          <button
+            type="button"
+            className="min-h-12 rounded-lg border-2 border-slate-300 px-4 text-base font-semibold dark:border-slate-700"
+            onClick={() => {
+              setFromName(toName)
+              setToName(fromName)
+              setQuery(null)
+            }}
+          >
+            ⇅ 乗る・降りるを入れかえる
           </button>
-          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
-            時刻をえらぶ
-            <input
-              type="time"
-              className="min-h-11 rounded-lg border border-slate-300 bg-white px-2 text-base dark:border-slate-700 dark:bg-slate-950"
-              value={planTime}
-              onChange={(e) => setPlanTime(e.target.value)}
-            />
-          </label>
-          {fromName && toName ? (
+        ) : null}
+        <fieldset className="space-y-2">
+          <legend className="text-lg font-bold text-slate-800 dark:text-slate-100">③ いつ乗りますか</legend>
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-semibold dark:border-slate-700"
+              aria-pressed={timeMode === 'now'}
+              className={bigToggle(timeMode === 'now')}
               onClick={() => {
-                setFromName(toName)
-                setToName(fromName)
+                setTimeMode('now')
+                setQuery(null)
               }}
             >
-              ⇅ 入れかえる
+              いま
             </button>
+            <button
+              type="button"
+              aria-pressed={timeMode === 'set'}
+              className={bigToggle(timeMode === 'set')}
+              onClick={() => {
+                setTimeMode('set')
+                if (!planTime && nowMinute != null) setPlanTime(hhmm(nowMinute))
+                setQuery(null)
+              }}
+            >
+              時刻を決める
+            </button>
+          </div>
+          {timeMode === 'set' ? (
+            <label className="flex flex-wrap items-center gap-3 text-lg font-bold text-slate-800 dark:text-slate-100">
+              出る時刻
+              <input
+                type="time"
+                className="min-h-14 rounded-lg border-2 border-slate-400 bg-white px-3 text-2xl font-bold tabular-nums dark:border-slate-600 dark:bg-slate-950"
+                value={planTime}
+                onChange={(e) => {
+                  setPlanTime(e.target.value)
+                  setQuery(null)
+                }}
+              />
+            </label>
+          ) : null}
+        </fieldset>
+        <button
+          type="button"
+          data-testid="bus-search"
+          disabled={!fromName || !toName || fromName === toName}
+          onClick={() => startSearch('today')}
+          className="min-h-14 w-full rounded-xl bg-sky-700 text-2xl font-bold text-white shadow active:bg-sky-800 disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none dark:disabled:bg-slate-800 dark:disabled:text-slate-400"
+        >
+          🔍 さがす
+        </button>
+        {!fromName || !toName ? (
+          <p className="text-base text-slate-600 dark:text-slate-300">①と②のバス停をえらぶと、［さがす］を押せます。</p>
+        ) : fromName === toName ? (
+          <p className="text-base font-semibold text-slate-700 dark:text-slate-200">乗るバス停と降りるバス停が同じです。</p>
+        ) : null}
+        <div ref={resultEl} className="scroll-mt-20 space-y-3" data-testid="bus-result">
+          {result && query ? (
+            <>
+              <p className="text-lg font-bold text-slate-800 dark:text-slate-100">
+                {query.day === 'tomorrow' ? `あす（${tomorrow?.label ?? ''}）の始発から` : query.byNow ? `いま（${hm(query.depart)}）から` : `${hm(query.depart)} から`}：{query.from} → {query.to}
+              </p>
+              {result.why ? (
+                <div className="space-y-3 rounded-lg border-2 border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950" data-testid="bus-why">
+                  <p className="text-lg font-bold leading-relaxed text-amber-950 dark:text-amber-50">
+                    {result.why === 'noTimes'
+                      ? `「${result.names.join('」と「')}」は京成バスのバス停です。京成バスの時刻は、まだ載せていません。`
+                      : result.why === 'ended'
+                        ? query.byNow
+                          ? 'きょうのバスは、もう終わりました。'
+                          : `きょうは、${hm(query.depart)}より後に乗れるバスがありません。`
+                        : result.why === 'notToday'
+                          ? 'きょうは、この2つのバス停を結ぶバスが走りません。'
+                          : `この2つのバス停を結ぶ乗り方が見つかりませんでした（乗り換えは${MAX_TRANSFERS}回まで・歩く乗り換えは${WALK_MAX_M}mまでで調べています）。`}
+                  </p>
+                  {result.why === 'noTimes' ? (
+                    <a href={KEISEI_TIMETABLE_URL} target="_blank" rel="noopener noreferrer" className="block rounded-lg border-2 border-amber-700 bg-white px-3 py-3 text-center text-lg font-bold text-amber-950 dark:bg-slate-900 dark:text-amber-50">
+                      京成バスの時刻表を見る（別のサイト）
+                    </a>
+                  ) : null}
+                  {result.why === 'ended' || result.why === 'notToday' ? (
+                    <button type="button" className="min-h-14 w-full rounded-xl bg-sky-700 text-xl font-bold text-white shadow active:bg-sky-800" onClick={() => startSearch('tomorrow')}>
+                      あすの始発からさがす
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
+                <ol className="space-y-3" data-testid="bus-plans">
+                  {result.plans.map((j, idx) => (
+                    <li key={j.legs.map((l) => l.tripId + l.fromStop).join('|')} className="rounded-lg border-2 border-slate-200 p-3 dark:border-slate-700">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span className="text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                          {idx === 0 ? '⭐ ' : ''}
+                          {hm(j.depSec)} 発 → {hm(j.arrSec)} 着
+                        </span>
+                        <span className="text-sm font-semibold text-sky-700 dark:text-sky-300">
+                          {Math.round((j.arrSec - j.depSec) / 60)}分・{j.transfers === 0 ? '乗り換えなし' : `乗り換え${j.transfers}回`}
+                        </span>
+                      </div>
+                      <ul className="mt-2 space-y-2">
+                        {j.legs.map((l, i) => {
+                          const r = routeById.get(l.route)
+                          const next = j.legs[i + 1]
+                          const w = next ? j.walks[i] : null
+                          return (
+                            <li key={l.tripId + i} className="text-base leading-relaxed text-slate-800 dark:text-slate-100">
+                              <div>
+                                <b className="tabular-nums">{hm(l.depSec)}</b> {stopById.get(l.fromStop)?.name} で乗る
+                              </div>
+                              <div className="ml-3 border-l-4 pl-3 text-sm text-slate-600 dark:text-slate-300" style={{ borderColor: colorOf.get(l.route) ?? '#64748b' }}>
+                                {r?.name}（{r?.agency}）{dest(l.headsign)}{l.stopsBetween > 0 ? `・途中${l.stopsBetween}停留所` : ''}
+                              </div>
+                              <div>
+                                <b className="tabular-nums">{hm(l.arrSec)}</b> {stopById.get(l.toStop)?.name} で降りる
+                              </div>
+                              {next ? (
+                                <div className="my-1 rounded bg-amber-50 px-2 py-1 text-sm font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                                  🔁 乗り換え：{w ? `${stopById.get(w.toStop)?.name} まで歩いて約${Math.max(1, w.minutes)}分（約${w.meters}m）・` : '同じバス停で・'}
+                                  次のバスまで {Math.max(0, Math.round((next.depSec - l.arrSec) / 60))}分
+                                </div>
+                              ) : null}
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </>
           ) : null}
         </div>
-        {fromName && toName && fromName === toName ? <p className="text-base text-slate-700 dark:text-slate-200">乗るバス停と降りるバス停が同じです。</p> : null}
-        {plans && plans.length === 0 ? (
-          <p className="text-base text-slate-700 dark:text-slate-200">
-            きょうのこの時刻からは、乗り継いでも着ける便が見つかりませんでした（乗り換えは{MAX_TRANSFERS}回まで・歩く乗り換えは{WALK_MAX_M}mまでで調べています）。
-          </p>
-        ) : null}
-        {plans && plans.length ? (
-          <ol className="space-y-3" data-testid="bus-plans">
-            {plans.map((j, idx) => (
-              <li key={j.legs.map((l) => l.tripId + l.fromStop).join('|')} className="rounded-lg border-2 border-slate-200 p-3 dark:border-slate-700">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                    {idx === 0 ? '⭐ ' : ''}
-                    {hm(j.depSec)} 発 → {hm(j.arrSec)} 着
-                  </span>
-                  <span className="text-sm font-semibold text-sky-700 dark:text-sky-300">
-                    {Math.round((j.arrSec - j.depSec) / 60)}分・{j.transfers === 0 ? '乗り換えなし' : `乗り換え${j.transfers}回`}
-                  </span>
-                </div>
-                <ul className="mt-2 space-y-2">
-                  {j.legs.map((l, i) => {
-                    const r = routeById.get(l.route)
-                    const next = j.legs[i + 1]
-                    const w = next ? j.walks[i] : null
-                    return (
-                      <li key={l.tripId + i} className="text-base leading-relaxed text-slate-800 dark:text-slate-100">
-                        <div>
-                          <b className="tabular-nums">{hm(l.depSec)}</b> {stopById.get(l.fromStop)?.name} で乗る
-                        </div>
-                        <div className="ml-3 border-l-4 pl-3 text-sm text-slate-600 dark:text-slate-300" style={{ borderColor: colorOf.get(l.route) ?? '#64748b' }}>
-                          {r?.name}（{r?.agency}）{dest(l.headsign)}{l.stopsBetween > 0 ? `・途中${l.stopsBetween}停留所` : ''}
-                        </div>
-                        <div>
-                          <b className="tabular-nums">{hm(l.arrSec)}</b> {stopById.get(l.toStop)?.name} で降りる
-                        </div>
-                        {next ? (
-                          <div className="my-1 rounded bg-amber-50 px-2 py-1 text-sm font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-100">
-                            🔁 乗り換え：{w ? `${stopById.get(w.toStop)?.name} まで歩いて約${Math.max(1, w.minutes)}分（約${w.meters}m）・` : '同じバス停で・'}
-                            次のバスまで {Math.max(0, Math.round((next.depSec - l.arrSec) / 60))}分
-                          </div>
-                        ) : null}
-                      </li>
-                    )
-                  })}
-                </ul>
-              </li>
-            ))}
-          </ol>
-        ) : null}
-        <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">時刻表どおりの計算です。バスが遅れると、乗り換えに間に合わないことがあります。きょう運行する便で調べています。歩く乗り換えは、まっすぐ測った距離です。</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">時刻表どおりの時刻です。バスが遅れることがあります。</p>
       </section>
 
       <section ref={panelEl} aria-label="バス停の時刻表" className="scroll-mt-20 space-y-3 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">🕒 バス停の時刻表</h2>
         {favs.length ? (
           <div className="space-y-1">
             <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">よく使うバス停</div>
@@ -1209,14 +1100,14 @@ export function BusMap() {
             </div>
           </div>
         ) : null}
-        <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
+        <label className="block text-lg font-bold text-slate-800 dark:text-slate-100">
           バス停をえらぶ
           <select
-            className="mt-1 block min-h-12 w-full rounded-lg border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-950"
+            className={bigSelect}
             value={stopName ?? ''}
             onChange={(e) => pickStop(e.target.value)}
           >
-            <option value="">（地図の白い丸を押すか、ここからえらぶ）</option>
+            <option value="">（えらぶ）</option>
             {stopNames.map((n) => (
               <option key={n} value={n}>
                 {n}
@@ -1281,6 +1172,263 @@ export function BusMap() {
         ) : null}
       </section>
 
+      <details
+        open={mapOpen}
+        onToggle={(e) => setMapOpen(e.currentTarget.open)}
+        className="rounded-lg border-2 border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+        data-testid="bus-more"
+      >
+        <summary className="min-h-14 cursor-pointer px-4 py-3 text-lg font-bold text-slate-900 dark:text-slate-100">
+          🗺 地図で見る・そのほか
+          <span className="block text-sm font-normal text-slate-600 dark:text-slate-300">バスの予測の位置・路線・不便なエリア・スーパー・移動販売</span>
+        </summary>
+        <div className="space-y-4 border-t border-slate-200 p-3 dark:border-slate-800">
+          {mapError ? <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{mapError}</p> : null}
+          <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="地図の見え方（横に送れます）">
+            <button type="button" className={chip(view === 'flat')} onClick={() => setView('flat')}>
+              🗺 平面
+            </button>
+            <button type="button" className={chip(view === 'solid')} onClick={() => setView('solid')}>
+              🏔 立体
+            </button>
+            <button type="button" className={chip(false)} onClick={() => locate(false)}>
+              📍 現在地
+            </button>
+            <button type="button" className={chip(false)} onClick={showAllRoutes}>
+              🗾 全体
+            </button>
+            <button
+              type="button"
+              className={chip(showArea)}
+              onClick={() => {
+                setShowArea((v) => !v)
+                setView('flat')
+              }}
+            >
+              📊 不便なエリア
+            </button>
+            <button
+              type="button"
+              className={chip(showShops)}
+              onClick={() => {
+                setShowShops((v) => !v)
+                setView('flat')
+              }}
+            >
+              🛒 スーパー
+            </button>
+            <button
+              type="button"
+              className={chip(showMobile)}
+              onClick={() => {
+                setShowMobile((v) => !v)
+                setView('flat')
+              }}
+            >
+              🚚 移動販売
+            </button>
+          </div>
+          {geoMsg ? <p className="rounded bg-amber-50 px-2 py-1 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{geoMsg}</p> : null}
+          <div className="relative">
+            {/* 地図の上に常に出す注釈：バスの印は実際の位置ではない */}
+            <p className="pointer-events-none absolute left-2 top-2 z-[1000] ml-10 rounded-md bg-amber-100/95 px-2 py-1 text-xs font-bold leading-snug text-amber-950 shadow">
+              🚌 バスの位置は予測です（時刻表から計算・実際の位置ではありません）
+            </p>
+            <div ref={mapEl} className={`h-[55vh] min-h-[320px] w-full overflow-hidden rounded-lg border border-slate-300 dark:border-slate-700${view === 'flat' ? '' : ' hidden'}`} />
+            {view === 'solid' ? (
+              <Bus3D
+                stops={stops3d}
+                lines={lines3d}
+                buses={buses3d}
+                selectedStop={stopName}
+                here={here}
+                focusN={focusN}
+                resetN={resetN}
+                onPickStop={(name) => {
+                  setStopName(name)
+                  setShowAll(false)
+                }}
+              />
+            ) : null}
+          </div>
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            {clock ? `いま走っている予定のバス：${buses.length}台（${hm(clock.sec)} 現在）。` : ''}{view === 'flat' ? '白い丸がバス停です。押すと、下に時刻表が出ます。拡大・縮小は、2本指でひろげる（スマホ）か、ホイール（パソコン）で。青い丸は現在地です（この端末の中だけで使い、どこにも送りません）。' : ''}
+          </p>
+
+          {(showArea || showShops) && analysisErr ? <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">分析のデータを読み込めませんでした。</p> : null}
+          {showArea && analysis ? (
+            <section aria-label="移動が不便なエリア" data-testid="bus-area" className="space-y-2 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">📊 移動が不便なエリア（250m四方ごと・印西市内）</h3>
+              <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">色の付いた区画を押すと、人口と、バス停・駅・スーパーまでの距離が出ます。人が住んでいる区画だけを数えています。</p>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[340px] border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-300 text-left text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                      <th className="py-1 pr-2 font-semibold">区分</th>
+                      <th className="py-1 pr-2 text-right font-semibold">人口</th>
+                      <th className="py-1 pr-2 text-right font-semibold">65歳以上</th>
+                      <th className="py-1 text-right font-semibold">75歳以上</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {AREA_ORDER.map((k) => {
+                      const v = analysis.summary[k]
+                      return (
+                        <tr key={k} className="border-b border-slate-100 align-top dark:border-slate-800">
+                          <td className="py-1.5 pr-2">
+                            <span aria-hidden className="mr-1 inline-block h-3 w-3 rounded-sm align-middle" style={{ background: AREA_STYLE[k].color, opacity: k === 'ok' ? 0.5 : 1 }} />
+                            <span className="font-semibold text-slate-900 dark:text-slate-100">{AREA_STYLE[k].label}</span>
+                            <span className="block text-xs leading-snug text-slate-500 dark:text-slate-400">{AREA_STYLE[k].note}</span>
+                          </td>
+                          <td className="py-1.5 pr-2 text-right tabular-nums">
+                            {v.pop.toLocaleString()}人<span className="block text-xs text-slate-500">{((v.pop * 100) / Math.max(1, analysis.total.pop)).toFixed(1)}%</span>
+                          </td>
+                          <td className="py-1.5 pr-2 text-right tabular-nums">{v.p65.toLocaleString()}人</td>
+                          <td className="py-1.5 text-right tabular-nums">{v.p75.toLocaleString()}人</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                <li>運営（市民活動団体）の試算です。印西市の公式の判定ではありません。市の計画の「バス停300m・駅1km」の目安を参考にしていますが、市街化調整区域かどうかなどは入れていません。</li>
+                <li>本数を数えているのは、ふれあいバス・宗像路線・六合路線だけです。京成バスなどは、バス停の位置（2022年）だけを使っています（水色の区分）。</li>
+                <li>距離は、区画の中心からまっすぐ測ったものです。坂や、実際に歩く道のりは入っていません。</li>
+                <li>人口：国勢調査（令和2年）の250m四方の集計（e-Stat）。人数の少ない区画は、数字が隠されていて0になることがあります。{analysis.builtAt} 計算。</li>
+              </ul>
+            </section>
+          ) : null}
+          {showShops && analysis ? (
+            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">🛒 スーパー {analysis.shops.length}か所（印西市と、市境から近い店）。出典：© OpenStreetMap contributors。載っていない店・閉店した店があるかもしれません。移動スーパーの来る場所は、まだ載せていません。</p>
+          ) : null}
+
+          {showMobile && mobileErr ? <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">移動販売のデータを読み込めませんでした。</p> : null}
+          {showMobile && mobile ? (
+            <section aria-label="移動販売" data-testid="bus-mobile" className="space-y-2 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">🚚 移動販売が来る場所と日時</h3>
+              <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                市の資料（{mobile.asOf}）から、運営が写したものです。{mobile.note}
+              </p>
+              {DAY_ORDER.map((d, di) => {
+                const list = mobile.items.filter((it) => dayRank(it.day) === di).sort((a, b) => a.time.padStart(12, '0').localeCompare(b.time.padStart(12, '0')))
+                if (!list.length) return null
+                return (
+                  <details key={d} className="rounded-lg border border-slate-200 dark:border-slate-700">
+                    <summary className="min-h-11 cursor-pointer px-3 py-2 text-base font-semibold text-slate-900 dark:text-slate-100">
+                      {d}（{list.length}か所）
+                    </summary>
+                    <ul className="divide-y divide-slate-100 px-3 pb-2 dark:divide-slate-800">
+                      {list.map((it) => (
+                        <li key={it.op + it.day + it.time + it.place} className="py-2 text-sm leading-relaxed text-slate-800 dark:text-slate-100">
+                          <div>
+                            <b className="tabular-nums">{it.time}</b> {it.place}
+                            {it.day !== d ? <span className="ml-1 text-xs text-slate-500">（{it.day}）</span> : null}
+                          </div>
+                          <div className="text-xs text-slate-600 dark:text-slate-300">
+                            {it.op}
+                            <a href={`tel:${it.tel.replace(/[^0-9]/g, '')}`} className="ml-2 font-semibold text-sky-700 underline dark:text-sky-300">
+                              📞 {it.tel}
+                            </a>
+                            {it.lat != null ? (
+                              <button
+                                type="button"
+                                className="ml-2 rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold dark:border-slate-600"
+                                onClick={() => {
+                                  fitRef.current.touched = true
+                                  ref.current?.map.setView([it.lat as number, it.lon as number], 16, { animate: false })
+                                  mapEl.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                                }}
+                              >
+                                地図で見る{it.approx ? '（おおよそ）' : ''}
+                              </button>
+                            ) : (
+                              <span className="ml-2 text-amber-700 dark:text-amber-300">地図の位置は確認中</span>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )
+              })}
+              <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                出典：
+                <a href="https://www.city.inzai.lg.jp/0000016245.html" target="_blank" rel="noopener noreferrer" className="mx-1 underline">
+                  印西市 社会資源マップ 第4版
+                </a>
+                ・
+                <a href="https://www.city.inzai.lg.jp/0000021841.html" target="_blank" rel="noopener noreferrer" className="mx-1 underline">
+                  市のお知らせ（平賀学園台の移動スーパー）
+                </a>
+                。お宅を1件ずつ回る販売は載せていません。地図の印は、近くのバス停や町の代表点に置いたものが多く、販売の場所そのものではありません。
+              </p>
+            </section>
+          ) : null}
+
+          <section aria-label="路線をえらぶ" className="space-y-1">
+            <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">路線をえらぶ（バス会社ごと。会社名を押すと、その会社の路線だけを出します）</div>
+            <div className="pb-1">
+              <button type="button" className={chip(routeId === 'all')} onClick={() => setRouteId('all')}>
+                すべての路線
+              </button>
+            </div>
+            {groups.map((g) => {
+              const key = AGENCY_PREFIX + g.agency
+              const on = routeId === key
+              return (
+                <div key={g.agency} className="space-y-1 border-t border-slate-200 pt-2 dark:border-slate-700">
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setRouteId(on ? 'all' : key)}
+                    className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm font-semibold ${on ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-700 dark:text-slate-200'}`}
+                  >
+                    <span aria-hidden>🏢</span>
+                    <span className="min-w-0 flex-1">{g.agency}</span>
+                    <span className="shrink-0 text-xs font-normal opacity-80">{on ? 'この会社だけ表示中' : `${g.routes.length}路線`}</span>
+                  </button>
+                  {g.routes.every((r) => r.noTimes) ? (
+                    <p className="px-2 text-xs leading-relaxed text-amber-800 dark:text-amber-200">
+                      線とバス停だけです。時刻表は入れていません（バスの印・乗り継ぎの案にも出ません）。時刻は
+                      <a href={KEISEI_TIMETABLE_URL} target="_blank" rel="noopener noreferrer" className="mx-1 font-semibold underline">
+                        京成バスの時刻表検索
+                      </a>
+                      でご確認ください。線とバス停は2024年10月のデータです。
+                    </p>
+                  ) : null}
+                  <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-2">
+                    {g.routes.map((r) => (
+                      <button key={r.id} type="button" className={`${chip(routeId === r.id)} shrink-0 whitespace-nowrap`} onClick={() => setRouteId(r.id)}>
+                        <span aria-hidden className="mr-2 inline-block h-3 w-3 rounded-full align-middle" style={{ background: colorOf.get(r.id) }} />
+                        {r.name.replace(/^ふれあいバス /, '')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
+            <p className="border-t border-slate-200 pt-2 text-xs leading-relaxed text-slate-600 dark:border-slate-700 dark:text-slate-300">
+              京成バス千葉セントラル（旧ちばレインボーバス）は、線とバス停だけを出しています。時刻表は準備中です。北総循環線など、新しい線はまだ入っていません。
+            </p>
+          </section>
+
+          <p className="text-xs leading-relaxed text-amber-800 dark:text-amber-200">
+            🚌 バスの印は、時刻表から計算した「予測の位置」です。実際の遅れは反映されません。
+            {clock?.fixed ? `（確認用：${clock.ymd} ${hm(clock.sec)} の表示）` : ''}
+          </p>
+
+          {notice.items.length ? null : notice.status === 'ok' && notice.checkedAt ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400">市の公共交通の運行情報：いま出ているお知らせはありません（最終確認 {jstStamp(notice.checkedAt)}）。遅れの情報は出ません。</p>
+          ) : null}
+          {net ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              データ：{net.sources.map((x) => (x.noTimes ? `${x.publisher}（${x.start.slice(0, 4)}年${Number(x.start.slice(4, 6))}月のデータ・CC BY 4.0）` : `${x.publisher}（${x.start.slice(0, 4)}年${Number(x.start.slice(4, 6))}月${Number(x.start.slice(6, 8))}日からの時刻）`)).join('、')}／バス停の位置：国土数値情報（バス停留所・国土交通省）ほか／道路：© OpenStreetMap contributors／{net.builtAt} 取りこみ
+            </p>
+          ) : null}
+        </div>
+      </details>
+
       {net ? (
         <section aria-label="バス会社の連絡先" className="space-y-2 text-sm text-slate-700 dark:text-slate-200">
           <h3 className="font-semibold">バス会社に聞く</h3>
@@ -1300,9 +1448,6 @@ export function BusMap() {
               )
             })}
           </ul>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            データ：{net.sources.map((x) => (x.noTimes ? `${x.publisher}（${x.start.slice(0, 4)}年${Number(x.start.slice(4, 6))}月のデータ・CC BY 4.0）` : `${x.publisher}（${x.start.slice(0, 4)}年${Number(x.start.slice(4, 6))}月${Number(x.start.slice(6, 8))}日からの時刻）`)).join('、')}／バス停の位置：国土数値情報（バス停留所・国土交通省）ほか／道路：© OpenStreetMap contributors／{net.builtAt} 取りこみ
-          </p>
         </section>
       ) : null}
     </div>
