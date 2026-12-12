@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Bell,
   Bug,
@@ -73,9 +73,55 @@ const MENU_GROUPS: {
   },
 ]
 
+/** 文字を入れる欄・一覧（キーボードや選択の輪が出るもの）か */
+function isTypingTarget(el: Element | null): boolean {
+  if (!el) return false
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true
+  if (el instanceof HTMLInputElement) {
+    return !['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file', 'image', 'hidden'].includes(el.type)
+  }
+  return el instanceof HTMLElement && el.isContentEditable
+}
+
+/**
+ * スマホで文字を入れている間は、下のタブを隠す。
+ *
+ * キーボードが出ると、fixed のタブがキーボードのすぐ上に浮き、そこにある候補のボタンに重なる。
+ * バス停の候補を押したつもりで「ホーム」「予定」を押してしまい、別の画面に飛んでいた（2026-12-13 事業主指摘）。
+ * 欄から離れたあとは少し待ってから戻す（候補を押したその指でタブを押さないように・キーボードが閉じきるのを待つ）。
+ * 指で操作する端末だけ。パソコンではキーボードが画面を覆わないので隠さない。
+ */
+function useHideWhileTyping(): boolean {
+  const [typing, setTyping] = useState(false)
+  useEffect(() => {
+    if (!window.matchMedia('(pointer: coarse)').matches) return
+    let timer: number | undefined
+    const onIn = (e: FocusEvent) => {
+      if (!isTypingTarget(e.target as Element)) return
+      window.clearTimeout(timer)
+      setTyping(true)
+    }
+    const onOut = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        if (!isTypingTarget(document.activeElement)) setTyping(false)
+      }, 400)
+    }
+    document.addEventListener('focusin', onIn)
+    document.addEventListener('focusout', onOut)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('focusin', onIn)
+      document.removeEventListener('focusout', onOut)
+    }
+  }, [])
+  return typing
+}
+
 export function BottomNav() {
   const pathname = usePathname()
   const [menuOpen, setMenuOpen] = useState(false)
+  const typing = useHideWhileTyping()
 
   // 管理画面は専用のタブUIを持つため、下タブは出さない
   if (pathname.startsWith('/admin')) return null
@@ -95,6 +141,8 @@ export function BottomNav() {
       />
       <nav
         aria-label="主要メニュー"
+        hidden={typing}
+        data-testid="bottom-nav"
         className="fixed bottom-0 inset-x-0 z-50 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950"
         // iPhone で下スクロール中にタブが画面の途中に浮く不具合の対策。
         // backdrop-filter（ぼかし）は fixed 要素の位置ズレを起こしやすいので使わず、
