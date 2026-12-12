@@ -14,7 +14,8 @@ export type SyncRunRow = {
   duplicates: number
   skipped: number
   errors: string[] | null
-  detail: { inserted?: string[]; updated?: string[]; duplicates?: string[]; skipped?: string[] } | null
+  /** notices: 外部AIの収集（ai-collect-chatgpt）が残す「公開中の催しの変更・中止の知らせ」。運営が確認する */
+  detail: { inserted?: string[]; updated?: string[]; duplicates?: string[]; skipped?: string[]; notices?: string[] } | null
 }
 
 const fmt = new Intl.DateTimeFormat('ja-JP', {
@@ -61,6 +62,13 @@ export function InzaiBunkaSyncRuns({ runs, subject = '文化ホール', unit = '
             {subject}で {latest.fetched?.merged ?? 0} {unit}を見て、今日以降 {latest.fetched?.future ?? 0} {unit}のうち
             新規 {latest.inserted}・更新 {latest.updated}・変更なし {latest.unchanged}・手動登録と重複 {latest.duplicates}・除外 {latest.skipped}
           </p>
+          {latest.detail?.notices && latest.detail.notices.length > 0 && (
+            <ul className="mt-1 list-disc pl-5 text-xs text-amber-700 dark:text-amber-300">
+              {latest.detail.notices.map((t, i) => (
+                <li key={i}>⚠ {t}</li>
+              ))}
+            </ul>
+          )}
           {latest.errors && latest.errors.length > 0 && (
             <ul className="mt-1 list-disc pl-5 text-xs text-red-700 dark:text-red-300">
               {latest.errors.map((e, i) => (
@@ -100,6 +108,7 @@ export function InzaiBunkaSyncRuns({ runs, subject = '文化ホール', unit = '
                   const lines = [
                     ...(r.detail?.inserted ?? []).map((t) => `＋ ${t}`),
                     ...(r.detail?.updated ?? []).map((t) => `↻ ${t}`),
+                    ...(r.detail?.notices ?? []).map((t) => `⚠ ${t}`),
                     ...(r.errors ?? []).map((t) => `✕ ${t}`),
                   ]
                   return (

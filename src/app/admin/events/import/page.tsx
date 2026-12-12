@@ -32,7 +32,7 @@ export default async function AdminEventImportPage() {
   const monthStartJst = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Tokyo' }))
   monthStartJst.setDate(1)
   monthStartJst.setHours(0, 0, 0, 0)
-  const [{ data: cosmosRuns }, cosmosCandidates, { data: scanUsage }, { data: cityRuns }, { data: igRuns }, { data: igUsage }, igPause, { data: igAccountRuns }, { data: bighopRuns }] = await Promise.all([
+  const [{ data: cosmosRuns }, cosmosCandidates, { data: scanUsage }, { data: cityRuns }, { data: igRuns }, { data: igUsage }, igPause, { data: igAccountRuns }, { data: bighopRuns }, { data: aiCollectRuns }] = await Promise.all([
     supabase
       .from('event_sync_runs')
       .select('id, started_at, finished_at, ok, dry_run, fetched, inserted, updated, unchanged, duplicates, skipped, errors, detail')
@@ -65,6 +65,12 @@ export default async function AdminEventImportPage() {
       .from('event_sync_runs')
       .select('id, started_at, finished_at, ok, dry_run, fetched, inserted, updated, unchanged, duplicates, skipped, errors, detail')
       .eq('source', 'bighop')
+      .order('started_at', { ascending: false })
+      .limit(8),
+    supabase
+      .from('event_sync_runs')
+      .select('id, started_at, finished_at, ok, dry_run, fetched, inserted, updated, unchanged, duplicates, skipped, errors, detail')
+      .eq('source', 'ai-collect-chatgpt')
       .order('started_at', { ascending: false })
       .limit(8),
   ])
@@ -125,6 +131,11 @@ export default async function AdminEventImportPage() {
           <InzaiBunkaSyncRuns runs={(cityRuns ?? []) as SyncRunRow[]} subject="市サイト" unit="件" />
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 pt-2">BIG HOP（毎週月曜 06:45・キッチンカーとお知らせは除く）</p>
           <InzaiBunkaSyncRuns runs={(bighopRuns ?? []) as SyncRunRow[]} subject="BIG HOP" unit="件" />
+          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 pt-2">AI収集（ChatGPT から受け口 /api/events/candidates へ送られた候補）</p>
+          <p className="text-xs text-slate-500">
+            ウェブ上の告知を外部の AI が集めて送ったものです。必ず確認待ちで入り、公開するまで会員には見えず、通知も出ません。公開中の催しの変更・中止の知らせは ⚠ で出ます（自動では書き換えません）。
+          </p>
+          <InzaiBunkaSyncRuns runs={(aiCollectRuns ?? []) as SyncRunRow[]} subject="送られた候補" unit="件" />
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 pt-2">Instagram #印西（毎朝 06:35・画像を AI で読み取り）</p>
           <p className="text-xs text-slate-500">
             直近24時間の #印西 の公開投稿のうち、本文に日付と催しの語がある画像つき投稿だけを AI（{igRows[0]?.model ?? 'claude-sonnet-5'}）で読み取ります。
