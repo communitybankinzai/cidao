@@ -257,10 +257,11 @@ function normName(s: string): string {
 
 // バス停を選ぶ欄。名前の一部を入れると一覧が絞られ、6件以下なら候補を大きなボタンで出す。地図からも選べる
 const PICK_SHOW_MAX = 6
-function StopPicker({ label, value, names, selectClass, onPick, onMap, testId }: { label: string; value: string; names: string[]; selectClass: string; onPick: (name: string) => void; onMap: () => void; testId: string }) {
+function StopPicker({ label, value, names, yomi, selectClass, onPick, onMap, testId }: { label: string; value: string; names: string[]; yomi: Record<string, string[]>; selectClass: string; onPick: (name: string) => void; onMap: () => void; testId: string }) {
   const [q, setQ] = useState('')
   const key = normName(q)
-  const hits = useMemo(() => (key ? names.filter((n) => normName(n).includes(key)) : names), [names, key])
+  // 名前か読みがな（public/bus/stop_yomi.json）のどちらかに入っていれば出す
+  const hits = useMemo(() => (key ? names.filter((n) => normName(n).includes(key) || (yomi[n] ?? []).some((y) => y.includes(key))) : names), [names, key, yomi])
   const choose = (n: string) => {
     onPick(n)
     setQ('')
@@ -284,7 +285,7 @@ function StopPicker({ label, value, names, selectClass, onPick, onMap, testId }:
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="名前で絞りこむ"
+          placeholder="名前・よみで絞る"
           aria-label={`${label}を名前で絞る`}
           enterKeyHint="search"
           className="min-h-12 min-w-0 flex-1 rounded-lg border-2 border-slate-300 bg-white px-3 text-lg text-slate-900 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
@@ -295,7 +296,7 @@ function StopPicker({ label, value, names, selectClass, onPick, onMap, testId }:
       </div>
       {key ? (
         hits.length === 0 ? (
-          <p className="text-base text-slate-700 dark:text-slate-200">「{q}」が入っているバス停はありません。漢字の名前は、漢字で入れてください。</p>
+          <p className="text-base text-slate-700 dark:text-slate-200">「{q}」が入っているバス停は見つかりませんでした。名前の一部を、漢字かひらがなで入れてください。</p>
         ) : hits.length <= PICK_SHOW_MAX ? (
           <div className="flex flex-wrap gap-2" aria-label="見つかったバス停">
             {hits.map((n) => (
@@ -354,6 +355,7 @@ export function BusMap() {
   const resultEl = useRef<HTMLDivElement>(null)
   // 地図・そのほか（初めは閉じておく。お年寄りが迷わないよう、画面の初めは「さがす」と「時刻表」だけ）
   const [mapOpen, setMapOpen] = useState(false)
+  const [stopYomi, setStopYomi] = useState<Record<string, string[]>>({})
   // 地図で選ぶ先（①乗る／②降りる／時刻表）。null＝ふだん（地図で押したバス停は時刻表に出す）
   const [pickFor, setPickFor] = useState<'from' | 'to' | 'stop' | null>(null)
   const pickRef = useRef<'from' | 'to' | 'stop' | null>(null)
@@ -386,6 +388,20 @@ export function BusMap() {
       .catch(() => {
         if (!cancelled) setError('バスのデータを読み込めませんでした。時間をおいて開き直してください。')
       })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // バス停の読みがな（ひらがなで絞りこむため。読めなくても名前では探せる）
+  useEffect(() => {
+    let cancelled = false
+    fetch('/bus/stop_yomi.json')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((d: { yomi?: Record<string, string[]> }) => {
+        if (!cancelled && d.yomi) setStopYomi(d.yomi)
+      })
+      .catch(() => {})
     return () => {
       cancelled = true
     }
@@ -1011,6 +1027,7 @@ export function BusMap() {
           testId="pick-from"
           value={fromName}
           names={stopNames}
+          yomi={stopYomi}
           selectClass={bigSelect}
           onPick={(n) => {
             setFromName(n)
@@ -1023,6 +1040,7 @@ export function BusMap() {
           testId="pick-to"
           value={toName}
           names={stopNames}
+          yomi={stopYomi}
           selectClass={bigSelect}
           onPick={(n) => {
             setToName(n)
@@ -1192,7 +1210,7 @@ export function BusMap() {
             </div>
           </div>
         ) : null}
-        <StopPicker label="バス停をえらぶ" testId="pick-stop" value={stopName ?? ''} names={stopNames} selectClass={bigSelect} onPick={pickStop} onMap={() => startPick('stop')} />
+        <StopPicker label="バス停をえらぶ" testId="pick-stop" value={stopName ?? ''} names={stopNames} yomi={stopYomi} selectClass={bigSelect} onPick={pickStop} onMap={() => startPick('stop')} />
 
         {stopName ? (
           <div className="space-y-3">
