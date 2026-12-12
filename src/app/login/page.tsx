@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { HandoffCodeForm } from './_components/HandoffCodeForm'
 import { SIGNUP_SOURCE_COOKIE, SIGNUP_SOURCE_MAX_AGE, buildSignupSource } from '@/lib/signup-source'
+import { classifyLoginError, detectPlatform, loginBrowserWarning } from '@/lib/login-browser'
 
 // LINEログイン一本化（仕様書 v2.1、2026-07-20）
 // Supabase Custom OIDC Provider として登録した LINE Login を使用。
@@ -27,7 +28,8 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null)
 
   const [notice, setNotice] = useState<string | null>(null)
-  const [inAppBrowser, setInAppBrowser] = useState(false)
+  const [browserWarning, setBrowserWarning] = useState<ReturnType<typeof loginBrowserWarning>>(null)
+  const [isIos, setIsIos] = useState(false)
   // 利用規約（参加のお約束）への同意。チェックするまでログインボタンを押せない。
   // 一度同意した端末では localStorage を見てチェック済みで初期表示する
   const [agreedToTerms, setAgreedToTerms] = useState(false)
@@ -65,13 +67,15 @@ export default function LoginPage() {
     document.cookie = `${SIGNUP_SOURCE_COOKIE}=${encodeURIComponent(src)}; Max-Age=${SIGNUP_SOURCE_MAX_AGE}; Path=/; SameSite=Lax${secure}`
   }, [])
 
-  // LINEアプリ内蔵ブラウザ（WebView）は、OAuth往復でストレージが分離されることがあり
-  // 「PKCE code verifier not found」エラーの主な原因になる。事前に検出して案内する。
+  // アプリの中の画面（LINE・Instagram・Facebook・Threads など）や iPhone の Chrome から始めると、
+  // LINE アプリから戻るブラウザが変わり「PKCE code verifier not found」でログイン画面に戻る。押す前に案内する。
+  // 2026-12-12：スマホの新規登録で、LINE の確認は通るのにログイン画面に戻り続ける人がいた（LINE 以外も見分けるよう広げた）
   useEffect(() => {
     const ua = navigator.userAgent || ''
-    if (/\bLine\//i.test(ua)) {
-      setInAppBrowser(true)
-    }
+    // UA は描いた後にしか分からない（サーバーとずれないように effect で入れる）
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setBrowserWarning(loginBrowserWarning(ua))
+    setIsIos(detectPlatform(ua) === 'ios')
   }, [])
 
   // ホーム画面に追加した CiDAO（standalone）は Safari とログインが別。LINE のパスワードを聞かれて先へ進めない人が多いので、
@@ -162,13 +166,20 @@ export default function LoginPage() {
         </header>
 
         <div className="space-y-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6">
-          {inAppBrowser && (
+          {/* 失敗の知らせはカードの一番上に出す。下に置くとスマホではスクロールしないと見えず、
+              同じ画面に戻っただけに見えて押し直しを繰り返していた（2026-12-12） */}
+          {error && <LoginErrorBox error={error} isIos={isIos} />}
+          {browserWarning && (
             <div className="rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 p-3 space-y-2">
-              <p className="text-xs font-semibold text-amber-900 dark:text-amber-100">
-                ⚠️ LINEのアプリ内で開いています
+              <p className="text-sm font-semibold text-amber-900 dark:text-amber-100">
+                {browserWarning.kind === 'in_app'
+                  ? `⚠️ ${browserWarning.label}のアプリの中で開いています`
+                  : `⚠️ iPhone の ${browserWarning.label} で開いています`}
               </p>
               <p className="text-xs text-amber-800 dark:text-amber-200 leading-relaxed">
-                この状態のままだとログインに失敗することがあります。お手数ですが、下のボタンからSafari（またはChrome）で開き直してください。
+                {browserWarning.kind === 'in_app'
+                  ? 'このままだと、LINE から戻ったときに別の画面に切り替わり、ログインが最後まで進まないことがあります。下のボタンで Safari（Android は Chrome）に開き直してから、ログインしてください。'
+                  : 'このままだと、LINE アプリから戻ったときに Safari に切り替わり、ログインが最後まで進まないことがあります。下のボタンで Safari に開き直してから、ログインしてください。'}
               </p>
               <Button
                 type="button"
@@ -176,7 +187,7 @@ export default function LoginPage() {
                 onClick={openInExternalBrowser}
                 className="w-full border-amber-400 text-amber-900 dark:text-amber-100"
               >
-                外部ブラウザで開く
+                {isIos ? 'Safari で開く' : 'Chrome で開く'}
               </Button>
               <p className="text-[11px] text-amber-700 dark:text-amber-300">
                 うまく開かない場合は、右下または右上の「…」メニューから「他のアプリで開く」を選んでください。
@@ -273,26 +284,6 @@ export default function LoginPage() {
             </ul>
           </details>
 
-          {error && (
-            <div className="rounded-md border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 p-3 space-y-2">
-              {/PKCE|code verifier/i.test(error) ? (
-                <>
-                  <p className="text-sm text-red-700 dark:text-red-300 font-medium">
-                    ログインに失敗しました
-                  </p>
-                  <p className="text-xs text-red-600 dark:text-red-400 leading-relaxed">
-                    アプリ内ブラウザ（LINE等）で開いている場合や、しばらく時間が経ってから戻ってきた場合に起きることがあります。
-                    お手数ですが、Safari（またはChrome）で開き直して、もう一度お試しください。
-                  </p>
-                </>
-              ) : (
-                <p className="text-sm text-red-600 dark:text-red-400">
-                  ログインに失敗しました：{error}
-                </p>
-              )}
-            </div>
-          )}
-
           <p className="text-xs text-slate-500 text-center pt-2">
             初めての方は自動でアカウント作成されます
           </p>
@@ -304,6 +295,50 @@ export default function LoginPage() {
           （順次、運営から個別にご案内します）
         </p>
       </main>
+    </div>
+  )
+}
+
+// ログインに失敗して戻ってきたときの案内。失敗の種類ごとに、次に何をすればよいかを先に書く
+function LoginErrorBox({ error, isIos }: { error: string; isIos: boolean }) {
+  const kind = classifyLoginError(error)
+  if (kind === 'cancelled') {
+    return (
+      <div role="alert" className="rounded-md border-2 border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950 p-4 space-y-1">
+        <p className="text-sm font-bold text-red-700 dark:text-red-300">LINE の画面でログインが取り消されました</p>
+        <p className="text-xs text-red-700 dark:text-red-300 leading-relaxed">
+          もう一度、下の「LINEでログイン」を押すとやり直せます。
+        </p>
+      </div>
+    )
+  }
+  if (kind === 'pkce' || kind === 'flow_state') {
+    return (
+      <div role="alert" className="rounded-md border-2 border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950 p-4 space-y-2">
+        <p className="text-sm font-bold text-red-700 dark:text-red-300">ログインが最後まで進みませんでした</p>
+        <p className="text-sm text-red-700 dark:text-red-300 leading-relaxed">
+          <strong>この画面のまま</strong>、下の「お約束」にチェックを入れて「LINEでログイン」を<strong>もう一度</strong>押してください。たいていは2回目で進めます。
+        </p>
+        <p className="text-xs text-red-600 dark:text-red-400 leading-relaxed">
+          それでもこの画面に戻るときは、{isIos ? 'Safari' : 'Chrome などのブラウザ'}を開き、アドレス欄に
+          <span className="font-mono"> cidao.vercel.app/login </span>
+          と入れて、そこから押してください（LINE や Instagram の中のリンク、ホーム画面に追加した CiDAO からは始めないでください）。
+        </p>
+        {isIos && (
+          <p className="text-[11px] text-red-600 dark:text-red-400 leading-relaxed">
+            iPhone で何度も戻るときは、「設定」→「アプリ」→「Safari」の「すべての Cookie をブロック」がオフになっているか確かめてください。
+          </p>
+        )}
+      </div>
+    )
+  }
+  return (
+    <div role="alert" className="rounded-md border-2 border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950 p-4 space-y-1">
+      <p className="text-sm font-bold text-red-700 dark:text-red-300">ログインに失敗しました</p>
+      <p className="text-xs text-red-600 dark:text-red-400 leading-relaxed">
+        もう一度、下の「LINEでログイン」を押してください。続くときは、お手数ですが事務局へお知らせください。
+      </p>
+      <p className="text-[11px] text-red-500 dark:text-red-400 break-all">（{error}）</p>
     </div>
   )
 }

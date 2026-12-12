@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { SIGNUP_SOURCE_COOKIE, isValidSignupSource } from '@/lib/signup-source'
 import { needsProfileSetup } from '@/lib/member-onboarding'
+import { createServiceClient } from '@/lib/supabase/service'
+import { classifyLoginError, detectBrowser, detectPlatform } from '@/lib/login-browser'
 
 // 新規登録とみなす猶予：auth.users の作成（＝members の自動作成）からこの時間内の初回ログインだけ signup_source を書く。
 // 既存会員が登録QRを読んでログインし直しても「新規登録」に数えない
@@ -14,6 +16,29 @@ function readCookie(request: Request, name: string): string | null {
     if (k === name) return decodeURIComponent(v.join('='))
   }
   return null
+}
+
+// ログインの失敗を記録する（2026-12-12 事業主決定A）。失敗の種類とブラウザの種類だけを残し、
+// 名前・LINE の情報・IP・UA の全文は残さない。記録できなくても利用者の画面の流れは変えない
+async function recordLoginFailure(
+  request: Request,
+  stage: 'exchange' | 'provider' | 'missing_code',
+  message: string | null,
+) {
+  try {
+    const admin = createServiceClient()
+    if (!admin) return
+    const ua = request.headers.get('user-agent') ?? ''
+    await admin.from('login_failures').insert({
+      stage,
+      error_kind: classifyLoginError(message),
+      error_text: message ? message.slice(0, 300) : null,
+      browser: detectBrowser(ua),
+      platform: detectPlatform(ua),
+    })
+  } catch {
+    // 記録の失敗でログインの案内を止めない
+  }
 }
 
 export async function GET(request: Request) {
@@ -63,8 +88,17 @@ export async function GET(request: Request) {
       if (mvReturn) return go('/api/metaverse-auth')
       return go(next)
     }
+    await recordLoginFailure(request, 'exchange', error.message)
     return go(`/login?error=${encodeURIComponent(error.message)}`)
   }
 
+  // LINE や認証の側から失敗で戻されたとき（取り消しを含む）は、その理由をログイン画面へ渡す
+  const providerError = searchParams.get('error_description') ?? searchParams.get('error')
+  if (providerError) {
+    await recordLoginFailure(request, 'provider', providerError)
+    return go(`/login?error=${encodeURIComponent(providerError)}`)
+  }
+
+  await recordLoginFailure(request, 'missing_code', null)
   return go('/login?error=missing_code')
 }
