@@ -77,7 +77,13 @@ const TILE_URL = 'https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png'
 const CENTER: [number, number] = [35.8, 140.15]
 
 type SMarker = { addTo(m: SMap): SMarker; bindPopup(html: string, o?: object): SMarker; openPopup(): unknown; remove(): void }
-type SMap = { setView(c: [number, number], z: number): unknown; invalidateSize(): unknown; remove(): void; fitBounds(b: [number, number][], o?: object): unknown }
+type SMap = {
+  setView(c: [number, number], z: number): unknown
+  invalidateSize(): unknown
+  remove(): void
+  fitBounds(b: [number, number][], o?: object): unknown
+  getBounds(): { contains(c: [number, number]): boolean }
+}
 type SLeaflet = {
   map(el: HTMLElement, o?: object): SMap
   tileLayer(url: string, o?: object): { addTo(m: SMap): unknown }
@@ -143,6 +149,8 @@ export function ShisetsuMap() {
   const [ready, setReady] = useState(false)
   const mapEl = useRef<HTMLDivElement>(null)
   const ref = useRef<{ L: SLeaflet; map: SMap; markers: Map<string, SMarker> } | null>(null)
+  // 地図に触れた（動かした・拡大した・点を押した）あとは、種類を切り替えても見ている範囲を保つ
+  const touched = useRef(false)
   const counts = useMemo(() => countByCat(), [])
   const list = useMemo(() => shisetsuOf(cat), [cat])
   const meta = SHISETSU_CATS.find((c) => c.key === cat)!
@@ -158,6 +166,10 @@ export function ShisetsuMap() {
   useEffect(() => {
     let cancelled = false
     let ro: ResizeObserver | null = null
+    let el: HTMLDivElement | null = null
+    const markTouched = () => {
+      touched.current = true
+    }
     loadLeaflet()
       .then((L) => {
         if (cancelled || !mapEl.current) return
@@ -171,6 +183,8 @@ export function ShisetsuMap() {
         ref.current = { L, map, markers: new Map() }
         ro = new ResizeObserver(() => map.invalidateSize())
         ro.observe(mapEl.current)
+        el = mapEl.current
+        el.addEventListener('pointerdown', markTouched)
         setReady(true)
       })
       .catch(() => {
@@ -179,6 +193,7 @@ export function ShisetsuMap() {
     return () => {
       cancelled = true
       ro?.disconnect()
+      el?.removeEventListener('pointerdown', markTouched)
       ref.current?.map.remove()
       ref.current = null
     }
@@ -197,6 +212,11 @@ export function ShisetsuMap() {
       const marker = r.L.circleMarker(c, { radius: 8, color: '#ffffff', weight: 2, fillColor: meta.color, fillOpacity: 0.95 })
       r.markers.set(s.id, marker.addTo(r.map).bindPopup(popupHtml(s), { maxWidth: 260 }))
     }
+    // 地図に触れたあとは見ている範囲を保つ。新しい種類の点が1つも見えないときだけ全体に合わせる
+    if (touched.current) {
+      const view = r.map.getBounds()
+      if (pts.some((p) => view.contains(p))) return
+    }
     if (pts.length > 1) r.map.fitBounds(pts, { padding: [24, 24], maxZoom: 15 })
     else if (pts.length === 1) r.map.setView(pts[0], 15)
   }, [list, ready, meta.color])
@@ -204,6 +224,7 @@ export function ShisetsuMap() {
   function showOnMap(s: Shisetsu) {
     const r = ref.current
     if (!r) return
+    touched.current = true
     r.map.setView([s.lat, s.lon], 16)
     r.markers.get(s.id)?.openPopup()
     mapEl.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
