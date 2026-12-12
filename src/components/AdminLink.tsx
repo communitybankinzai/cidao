@@ -22,7 +22,7 @@ export async function AdminLink() {
       aria-label="管理画面"
       title="管理画面"
       // 通知ベル（right-3・幅40px）の左隣に8pxの間隔で並べる
-      className="fixed top-3 right-[60px] z-50 flex items-center justify-center w-10 h-10 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 shadow hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+      className="float-top-btn fixed top-3 right-[60px] z-50 flex items-center justify-center w-10 h-10 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 shadow hover:bg-slate-50 dark:hover:bg-slate-800 transition"
     >
       <span aria-hidden className="text-lg">⚙</span>
     </Link>

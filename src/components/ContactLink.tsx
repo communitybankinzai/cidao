@@ -22,7 +22,7 @@ export async function ContactLink() {
       href="/bug-report?source=cidao_app"
       aria-label="運営に連絡する"
       title="運営に連絡する（不具合・ご要望・質問）"
-      className={`fixed top-3 ${isAdmin ? 'right-[108px]' : 'right-[60px]'} z-50 flex items-center justify-center w-10 h-10 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 shadow hover:bg-slate-50 dark:hover:bg-slate-800 transition`}
+      className={`float-top-btn fixed top-3 ${isAdmin ? 'right-[108px]' : 'right-[60px]'} z-50 flex items-center justify-center w-10 h-10 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 shadow hover:bg-slate-50 dark:hover:bg-slate-800 transition`}
     >
       <span aria-hidden className="text-lg">💬</span>
     </Link>

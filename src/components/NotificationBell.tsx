@@ -148,7 +148,7 @@ export function NotificationBell() {
   if (!loggedIn) return null
 
   return (
-    <div ref={wrapRef} className="fixed top-3 right-3 z-50">
+    <div ref={wrapRef} className="float-top-btn fixed top-3 right-3 z-50">
       <button
         type="button"
         onClick={toggle}

@@ -456,3 +456,19 @@
   --primary: #7dd3fc;
   --primary-foreground: #0f172a;
 }
+
+/* 右上に浮いている丸いボタン（連絡・管理・通知ベル）。下へ読み進めている間は上へ引っ込め、
+   本文の文字に重ならないようにする。少しでも上へ戻すか、ページの一番上では出す（FloatingButtonsAutoHide・2026-12-12） */
+.float-top-btn {
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.15s ease;
+}
+html[data-float-top='hidden'] .float-top-btn {
+  transform: translateY(-72px);
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .float-top-btn {
+    transition: none;
+  }
+}

@@ -6,6 +6,7 @@ import { TopBarSpacer } from '@/components/TopBarSpacer'
 import { BottomNav } from '@/components/BottomNav'
 import { AdminLink } from '@/components/AdminLink'
 import { ContactLink } from '@/components/ContactLink'
+import { FloatingButtonsAutoHide } from '@/components/FloatingButtonsAutoHide'
 import { ButtonFeedback } from '@/components/ButtonFeedback'
 import { PageViewTracker } from '@/components/PageViewTracker'
 import { VersionRefresher } from '@/components/VersionRefresher'
@@ -79,6 +80,7 @@ export default function RootLayout({
         <ContactLink />
         <AdminLink />
         <NotificationBell />
+        <FloatingButtonsAutoHide />
         {children}
         <BottomNav />
       </body>
