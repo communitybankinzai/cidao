@@ -640,6 +640,45 @@ export async function announceGourmetReport(report: GourmetReportForSns): Promis
   return { created }
 }
 
+/** お店を選ばずに URL だけ送られた食レポ（承認待ち）を運営に知らせる（ベル＋メール・2026-12-13）。地図にはまだ出ていない */
+export async function notifyAdminsOfPendingGourmet(p: { url: string; handle: string | null; comment: string | null; hint: string | null; snsOk: boolean }) {
+  const supabase = adminClient()
+  if (!supabase) return
+  const title = '食レポが届きました（お店が未定・承認待ち）'
+  const body = `お店を選ばずに投稿の URL だけ送られました${p.hint ? `（店名の欄に「${p.hint}」）` : ''}。管理画面でお店を探して承認すると、地図に出ます`
+  const linkUrl = '/admin/gourmet'
+  try {
+    const { data: admins } = await supabase.from('members').select('id').not('admin_role', 'is', null).is('deleted_at', null)
+    for (const a of admins ?? []) await insertNotification({ recipientId: a.id as string, kind: 'system', title, body, linkUrl })
+  } catch (e) {
+    console.error('[sns-announce] pending gourmet notify failed:', e instanceof Error ? e.message : e)
+  }
+  try {
+    const apiKey = process.env.RESEND_API_KEY ?? ''
+    const from = process.env.MAIL_FROM ?? ''
+    const to = process.env.ADMIN_NOTIFY_EMAIL ?? ''
+    if (!apiKey || !from || !to) return
+    const { Resend } = await import('resend')
+    await new Resend(apiKey).emails.send({
+      from: normalizeMailFrom(from),
+      to,
+      subject: `【食レポマップ】${title}`,
+      text: [
+        `${body}。`,
+        ``,
+        `元の投稿：${p.url}`,
+        `投稿した人：${p.handle ? `@${p.handle}` : '（なし）'}`,
+        `ひとこと：${p.comment ?? '（なし）'}`,
+        `CBIのSNSでの紹介：${p.snsOk ? '同意あり' : '同意なし'}`,
+        ``,
+        `承認する：${SITE_BASE}/admin/gourmet`,
+      ].join('\n'),
+    })
+  } catch (e) {
+    console.error('[sns-announce] pending gourmet mail failed:', e instanceof Error ? e.message : e)
+  }
+}
+
 async function notifyAdminsOfGourmet(supabase: SupabaseClient, report: GourmetReportForSns, drafts: number) {
   const shop = report.shop_name
   const title = drafts > 0 ? `食レポが届きました（SNSで紹介 ${drafts} 件・18時台に自動で配信）` : '食レポが届きました'

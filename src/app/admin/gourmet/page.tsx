@@ -21,7 +21,7 @@ export default async function AdminGourmetPage() {
 
   const db = createServiceClient(process.env.NEXT_PUBLIC_SUPABASE_URL ?? '', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '', { auth: { persistSession: false } })
   const [{ data: rows }, { data: setting }, { count: doneCount }] = await Promise.all([
-    db.from('gourmet_candidates').select('id, source, post_id, post_url, author_handle, posted_at, shops, more_shops, hold_reason, status, created_at')
+    db.from('gourmet_candidates').select('id, source, platform, post_id, post_url, author_handle, posted_at, shops, more_shops, hold_reason, status, created_at, form_meta')
       .eq('status', 'pending').order('created_at', { ascending: false }).limit(100),
     db.from('app_settings').select('value').eq('key', GOURMET_CRAWL_SETTING).maybeSingle(),
     db.from('gourmet_reports').select('id', { count: 'exact', head: true }).eq('source', 'crawl').eq('hidden', false),
@@ -41,7 +41,7 @@ export default async function AdminGourmetPage() {
           <p className="text-xs tracking-[0.3em] text-slate-500 uppercase">Admin / Gourmet</p>
           <h1 className="text-3xl font-serif font-bold">食レポの候補（SNS 巡回）</h1>
           <p className="text-sm text-slate-500">
-            毎朝の Instagram の取得（#印西 の検索・監視アカウント）から、AI が見つけた食レポの候補です。お店ごとに確かめて「選んだものを承認」すると、
+            毎朝の Instagram の取得（#印西 の検索・監視アカウント）から、AI が見つけた食レポの候補と、食レポマップでお店を選ばずに URL だけ送られた投稿です。お店ごとに確かめて「選んだものを承認」すると、
             食レポマップに「巡回で見つけた投稿」として出ます。承認するまで公開されません。批判的なお店と、千葉県の外のお店は、最初から除いています。
           </p>
         </header>

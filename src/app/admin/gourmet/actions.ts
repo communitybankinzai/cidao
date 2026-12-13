@@ -5,7 +5,8 @@ import { revalidatePath } from 'next/cache'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { CandidateError, addShopAndApprove, approveShops, rejectCandidate, rejectShops, requestResearch } from '@/lib/gourmet-candidates'
-import { GOURMET_CRAWL_SETTING } from '@/lib/gourmet-crawl'
+import { GOURMET_CRAWL_SETTING, matchShop, normShopName, type ShopMatch } from '@/lib/gourmet-crawl'
+import { loadShops } from '@/lib/gourmet-crawl-run'
 
 async function requireAdmin() {
   const supabase = await createClient()
@@ -32,6 +33,22 @@ export async function approveSelected(id: string, picks: Array<{ index: number; 
     revalidatePath('/admin/gourmet')
     return { ok: true, message: `${n} 件を地図に出しました（反映まで最大1分）` }
   } catch (e) { return fail(e) }
+}
+
+/** 食レポマップのお店を名前で探す（お店を選ばずに送られた食レポに付けるため・2026-12-13）。照合で当たらなければ名前の部分一致 */
+export async function searchShopsAction(q: string): Promise<{ ok: true; matches: ShopMatch[] } | { ok: false; message: string }> {
+  try {
+    const { db } = await requireAdmin()
+    const key = normShopName(q)
+    if (key.length < 2) return { ok: false, message: '店名を2文字以上入れてください' }
+    const shops = await loadShops(db)
+    let matches = matchShop(q, '', shops, 8)
+    if (!matches.length) {
+      matches = shops.filter((s) => normShopName(`${s.name}${s.branch ?? ''}`).includes(key)).slice(0, 8)
+        .map((s) => ({ ref: s.ref, name: s.branch ? `${s.name} ${s.branch}` : s.name, area: s.area, municipality: s.municipality, score: 40 }))
+    }
+    return { ok: true, matches }
+  } catch (e) { return { ok: false, message: fail(e).message } }
 }
 
 /** 地図にないお店を足して、そのまま承認する（位置は運営が確かめたもの） */

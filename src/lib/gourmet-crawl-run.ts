@@ -46,7 +46,8 @@ async function usedToday(db: SupabaseClient): Promise<number> {
   return count ?? 0
 }
 
-async function loadShops(db: SupabaseClient): Promise<ShopEntry[]> {
+/** 食レポマップのお店（OpenStreetMap 等の一覧＋市民が足したお店）。管理画面の「お店を探す」でも使う */
+export async function loadShops(db: SupabaseClient): Promise<ShopEntry[]> {
   const res = await fetch(`${GOURMET_MAP_URL}osm-shops.json`, { cache: 'no-store' })
   if (!res.ok) throw new Error(`osm-shops ${res.status}`)
   const osm = ((await res.json()) as { shops: Parameters<typeof shopEntriesFrom>[0] }).shops

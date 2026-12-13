@@ -3,24 +3,30 @@
 //   - 保留の理由（hold_reason）がある候補は承認できない（ちばモグ＝らいさんの確認待ち）
 //   - 承認した食レポは source='crawl'・写真なし・ひとことなし・is_own=false。複数店の投稿には multi_shop の印
 //   - お店を「変えて承認」できる（照合の候補か、食レポマップのお店の参照 osm:／poi:／shop: を直接）
+//   - source='form' は食レポマップでお店を選ばずに URL だけ送られたもの（2026-12-13）。承認すると、投稿した人の
+//     ひとこと・SNS 紹介の同意・端末の印（30分以内の取り消し用）を引き継いで source='user' の食レポにする
 
 import { randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { GOURMET_MAP_URL } from '@/lib/cbi-site-urls'
 import { MAX_ADDRESS, MAX_SHOP_NAME, gourmetAreaOf, insideChibaPrefecture, insideGourmetArea, normalizeText, parseShopRef, roundCoord } from '@/lib/gourmet'
 import type { CandidateShop } from '@/lib/gourmet-crawl'
+import { announceGourmetReport } from '@/lib/sns-announce'
 
 // research_requested_at：運営が「住所を調べて自動登録」を押した時刻（調査中の印）。research_note：調べた結果、登録しなかった理由（2026-11-14）
 export type StoredShop = CandidateShop & { decision: 'approved' | 'rejected' | null; report_id: string | null; research_requested_at?: string | null; research_note?: string | null }
 export type CandidateRow = {
   id: string; source: string; post_id: string; post_url: string; author_handle: string | null; posted_at: string | null
   shops: StoredShop[]; more_shops: boolean; hold_reason: string; status: string; created_at: string
+  platform?: string; form_meta?: FormMeta | null
 }
+/** source='form' のときだけ：投稿した人の入力と端末の印 */
+export type FormMeta = { comment: string | null; sns_ok: boolean; is_own: boolean; device_id: string; ip_hash: string }
 
 export class CandidateError extends Error {}
 
 async function load(db: SupabaseClient, id: string): Promise<CandidateRow> {
-  const { data, error } = await db.from('gourmet_candidates').select('id, source, post_id, post_url, author_handle, posted_at, shops, more_shops, hold_reason, status, created_at').eq('id', id).maybeSingle()
+  const { data, error } = await db.from('gourmet_candidates').select('id, source, platform, post_id, post_url, author_handle, posted_at, shops, more_shops, hold_reason, status, created_at, form_meta').eq('id', id).maybeSingle()
   if (error || !data) throw new CandidateError('候補が見つかりません')
   return data as CandidateRow
 }
@@ -70,11 +76,20 @@ export async function approveShops(db: SupabaseClient, id: string, picks: Array<
     const shop = await resolveShop(db, p.ref)
     if (!shop) throw new CandidateError(`お店が見つからないか、範囲の外です：${p.ref}`)
     const reportId = randomUUID()
+    const fm = c.source === 'form' ? c.form_meta ?? null : null
     const { error } = await db.from('gourmet_reports').insert({
-      id: reportId, shop_ref: shop.ref, shop_name: shop.name, lat: shop.lat, lon: shop.lon, url: c.post_url, platform: 'instagram',
-      author_handle: c.author_handle, is_own: false, image_url: null, comment: null, device_id: 'crawl', ip_hash: '',
-      hidden: false, sns_ok: false, source: 'crawl', multi_shop: c.shops.length > 1, candidate_id: c.id, approval_route: route,
+      id: reportId, shop_ref: shop.ref, shop_name: shop.name, lat: shop.lat, lon: shop.lon, url: c.post_url, platform: fm ? c.platform ?? 'instagram' : 'instagram',
+      author_handle: c.author_handle, is_own: fm?.is_own ?? false, image_url: null, comment: fm?.comment ?? null,
+      device_id: fm?.device_id ?? 'crawl', ip_hash: fm?.ip_hash ?? '',
+      hidden: false, sns_ok: fm?.sns_ok ?? false, source: fm ? 'user' : 'crawl', multi_shop: c.shops.length > 1, candidate_id: c.id, approval_route: route,
     })
+    // フォームから来て SNS 紹介に同意しているものは、地図に出た時点で SNS の下書きを作る（市民の登録と同じ扱い）
+    if (!error && fm?.sns_ok) {
+      await announceGourmetReport({
+        id: reportId, shop_ref: shop.ref, shop_name: shop.name, url: c.post_url, platform: c.platform ?? 'instagram',
+        author_handle: c.author_handle, is_own: fm.is_own, comment: fm.comment, hidden: false, sns_ok: true,
+      })
+    }
     if (error && error.code !== '23505') throw new CandidateError(`登録できません：${error.message}`)
     shops[p.index] = { ...s, chosen_ref: shop.ref, decision: 'approved', report_id: error ? null : reportId }
     if (!error) added++

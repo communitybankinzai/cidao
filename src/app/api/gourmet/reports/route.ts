@@ -1,6 +1,8 @@
 // 食レポ飲食店マップ（CBIサイト site/gourmet-map）の API。
 // GET   : 市民が足したお店と、食レポ（SNS の URL）の一覧。?all=1＋合言葉で伏せた分も
 // POST  : 食レポを1件登録（multipart）。お店は shopRef か、新しいお店（newShopName・newShopLat・newShopLon・newShopAddress）
+//         noShop=1 はお店を選ばずに URL だけ送ったもの（2026-12-13）。地図には出さず、承認待ちの候補（gourmet_candidates・source=form）
+//         に入れて運営に知らせる。運営が /admin/gourmet でお店を付けて承認すると地図に出る。shopHint は ② に入れかけた店名（照合の手がかり）
 //         写真（image）は「自分の投稿です」（isOwn=1）のときだけ1枚。JPEG に作り直して位置情報を落とす
 //         snsOk=1 は「CBIのSNSで紹介してよい」。登録のたびに運営へ通知し、同意つきだけ SNS の下書き（承認制）を作る
 // DELETE: 自分の食レポの取り消し（同じ端末ID・送信から30分以内。行は消さず hidden=true）
@@ -11,11 +13,13 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { NextResponse, after } from 'next/server'
 import { memoTtl } from '@/lib/memo-ttl'
-import { announceGourmetReport } from '@/lib/sns-announce'
+import { announceGourmetReport, notifyAdminsOfPendingGourmet } from '@/lib/sns-announce'
+import { loadShops } from '@/lib/gourmet-crawl-run'
+import { matchShop } from '@/lib/gourmet-crawl'
 import { encodeRoadImage, MAX_ROAD_IMAGE_INPUT_BYTES } from '@/lib/disaster-road-media'
 import {
   MAX_ADDRESS, MAX_COMMENT, MAX_SHOP_NAME, insideGourmetArea, normalizeHandle, normalizeText,
-  parseShopRef, parseSnsUrl, roundCoord,
+  parseShopRef, parseSnsUrl, roundCoord, type GourmetUrl,
 } from '@/lib/gourmet'
 
 export const runtime = 'nodejs'
@@ -244,6 +248,15 @@ export async function POST(request: Request) {
     }
   }
 
+  // お店を選ばずに URL だけ（承認待ちの候補へ）
+  if (field(form, 'noShop') === '1' && !field(form, 'shopRef') && !field(form, 'newShopName')) {
+    if (hasImage) return json(request, { error: 'image_requires_shop' }, 400)
+    return submitWithoutShop(request, supabase, {
+      sns, handle: handle ?? sns.handle, comment: comment ?? null, isOwn, snsOk, deviceId: deviceId as string, hash, moderator, now,
+      hint: normalizeText(field(form, 'shopHint'), MAX_SHOP_NAME) ?? null,
+    })
+  }
+
   // お店を決める
   let shop: { ref: string; name: string; lat: number; lon: number } | null = null
   let newShopRow: ShopRow | null = null
@@ -383,4 +396,50 @@ export async function PATCH(request: Request) {
 
 export function OPTIONS(request: Request) {
   return new NextResponse(null, { status: 204, headers: { ...corsHeaders(request), 'Cache-Control': 'no-store' } })
+}
+
+type NoShopInput = {
+  sns: GourmetUrl; handle: string | null; comment: string | null; isOwn: boolean; snsOk: boolean
+  deviceId: string; hash: string | null; moderator: boolean; now: number; hint: string | null
+}
+
+/** お店を選ばずに URL だけ送られた食レポ：地図には出さず、承認待ちの候補に入れて運営に知らせる（2026-12-13 事業主決定 A） */
+async function submitWithoutShop(request: Request, supabase: NonNullable<ReturnType<typeof serviceClient>>, p: NoShopInput) {
+  // 連続登録の間隔（地図の食レポのほうは呼び出し元で見ている。こちらは候補の側）
+  if (!p.moderator) {
+    const since = new Date(p.now - MIN_INTERVAL_SECONDS * 1000).toISOString()
+    const { data: recent } = await supabase.from('gourmet_candidates').select('created_at')
+      .eq('source', 'form').eq('form_meta->>device_id', p.deviceId).gte('created_at', since).limit(1)
+    if (recent && recent.length > 0) return json(request, { error: 'too_frequent', retryAfterSeconds: MIN_INTERVAL_SECONDS }, 429)
+  }
+  // もう地図に出ている投稿は受けない
+  const { data: onMap } = await supabase.from('gourmet_reports').select('id').eq('url', p.sns.url).eq('hidden', false).limit(1)
+  if (onMap && onMap.length > 0) return json(request, { error: 'duplicate' }, 409)
+
+  // ② に入れかけた店名があれば、地図のお店と照合して候補を付けておく（運営が選ぶ手間を減らす。自動では決めない）
+  let matches: ReturnType<typeof matchShop> = []
+  if (p.hint) {
+    try { matches = matchShop(p.hint, '', await loadShops(supabase), 5) } catch (e) {
+      console.error('[gourmet POST noShop] match failed:', e instanceof Error ? e.message : e)
+    }
+  }
+  const shops = [{
+    name: p.hint ?? '', area_hint: '', tone: 'neutral', confidence: 'low',
+    reason: p.hint
+      ? `投稿した人がお店を選ばずに送った（店名の欄に「${p.hint}」と入れかけていた）。元の投稿を開いて確かめてください`
+      : '投稿した人がお店を選ばずに URL だけ送った。元の投稿を開いて、お店を探して選んでください',
+    matches, chosen_ref: null, status: matches.length ? 'ok' : 'unmatched', decision: null, report_id: null,
+  }]
+  const { data: row, error } = await supabase.from('gourmet_candidates').insert({
+    source: 'form', platform: p.sns.platform, post_id: `form:${p.sns.url}`, post_url: p.sns.url, author_handle: p.handle,
+    posted_at: null, caption_hash: '', shops,
+    form_meta: { comment: p.comment, sns_ok: p.snsOk, is_own: p.isOwn, device_id: p.deviceId, ip_hash: p.hash ?? '' },
+  }).select('id').single()
+  if (error) {
+    if (error.code === '23505') return json(request, { error: 'duplicate_pending' }, 409)
+    console.error('[gourmet POST noShop]', error.message)
+    return json(request, { error: 'insert_failed' }, 500)
+  }
+  after(() => notifyAdminsOfPendingGourmet({ url: p.sns.url, handle: p.handle, comment: p.comment, hint: p.hint, snsOk: p.snsOk }))
+  return json(request, { ok: true, pending: true, candidateId: row.id })
 }
