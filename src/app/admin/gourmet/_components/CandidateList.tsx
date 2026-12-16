@@ -40,7 +40,7 @@ export function CandidateList({ candidates }: { candidates: CandidateRow[] }) {
       ) : (
         <ul className="space-y-3">
           {shown.map((c) => (
-            <CandidateCard key={c.id} id={c.id} postUrl={c.post_url} source={c.source} authorHandle={c.author_handle} postedAt={c.posted_at}
+            <CandidateCard key={`${c.id}:${c.shops.map((s) => s.name).join('|')}`} platform={c.platform} id={c.id} postUrl={c.post_url} source={c.source} authorHandle={c.author_handle} postedAt={c.posted_at}
               moreShops={c.more_shops} holdReason={c.hold_reason} shops={c.shops} formMeta={c.form_meta ?? null} />
           ))}
         </ul>

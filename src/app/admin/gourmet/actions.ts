@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/server'
 import { CandidateError, addShopAndApprove, approveShops, rejectCandidate, rejectShops, requestResearch } from '@/lib/gourmet-candidates'
 import { GOURMET_CRAWL_SETTING, matchShop, normShopName, type ShopMatch } from '@/lib/gourmet-crawl'
 import { loadShops } from '@/lib/gourmet-crawl-run'
+import { lookupFormCandidate } from '@/lib/gourmet-url-lookup'
 
 async function requireAdmin() {
   const supabase = await createClient()
@@ -49,6 +50,16 @@ export async function searchShopsAction(q: string): Promise<{ ok: true; matches:
     }
     return { ok: true, matches }
   } catch (e) { return { ok: false, message: fail(e).message } }
+}
+
+/** URL だけの食レポを、投稿者のアカウント名から読んでお店の候補を付ける（Instagram のビジネス／クリエイターのアカウントだけ・2026-12-16） */
+export async function lookupByHandleAction(id: string, handle: string): Promise<Result> {
+  try {
+    const { db, userId } = await requireAdmin()
+    const r = await lookupFormCandidate(db, id, handle, { memberId: userId })
+    revalidatePath('/admin/gourmet')
+    return { ok: r.ok, message: r.message }
+  } catch (e) { return fail(e) }
 }
 
 /** 地図にないお店を足して、そのまま承認する（位置は運営が確かめたもの） */

@@ -2,7 +2,8 @@
 
 // 食レポの候補 1投稿＝1行。お店ごとにチェックと「選んだお店」（変えられる）を並べ、「選んだものを承認」の1タップで地図に出す
 import { useState, useTransition } from 'react'
-import { approveSelected, rejectPost, rejectSelected, requestAddressResearch, searchShopsAction } from '../actions'
+import { approveSelected, lookupByHandleAction, rejectPost, rejectSelected, requestAddressResearch, searchShopsAction } from '../actions'
+import { instagramShortcode } from '@/lib/gourmet'
 import type { FormMeta, StoredShop } from '@/lib/gourmet-candidates'
 import type { ShopMatch } from '@/lib/gourmet-crawl'
 import { NewShopPanel } from './NewShopPanel'
@@ -18,6 +19,7 @@ type Props = {
   holdReason: string
   shops: StoredShop[]
   formMeta: FormMeta | null
+  platform?: string
 }
 
 const TONE: Record<string, string> = { positive: '好意的', neutral: '中立', negative: '批判的' }
@@ -34,6 +36,11 @@ export function CandidateCard(p: Props) {
   const [found, setFound] = useState<ShopMatch[][]>(p.shops.map((s) => s.matches))
   const [queries, setQueries] = useState<string[]>(p.shops.map((s) => s.name))
   const isForm = p.source === 'form'
+  // URL だけの Instagram の食レポ：投稿をここで見る（公式の埋め込み）・アカウント名から読む（2026-12-16）
+  const igCode = isForm && p.platform === 'instagram' ? instagramShortcode(p.postUrl) : null
+  const [showEmbed, setShowEmbed] = useState(false)
+  const [handle, setHandle] = useState(p.authorHandle ?? '')
+  const undecided = p.shops.every((s) => !s.decision)
   const search = (i: number) => start(async () => {
     const r = await searchShopsAction(queries[i] ?? '')
     if (!r.ok) { setMsg(r.message); return }
@@ -57,6 +64,27 @@ export function CandidateCard(p: Props) {
         {p.shops.length > 1 && <span className="rounded bg-amber-100 dark:bg-amber-900/40 px-2 py-0.5 text-xs">複数店の投稿（{p.shops.length}店）</span>}
       </div>
       {isForm && p.formMeta?.comment && <p className="text-sm text-slate-700 dark:text-slate-200">ひとこと：{p.formMeta.comment}</p>}
+      {igCode && (
+        <div className="space-y-2 rounded border border-slate-200 dark:border-slate-800 p-2">
+          <button type="button" onClick={() => setShowEmbed((v) => !v)} className="text-xs font-semibold text-sky-700 dark:text-sky-400 hover:underline">
+            {showEmbed ? '投稿を閉じる' : '投稿をここで見る（本文の店名を確かめる）'}
+          </button>
+          {showEmbed && (
+            <iframe title="元の投稿" src={`https://www.instagram.com/p/${igCode}/embed/captioned/`} loading="lazy"
+              className="block w-full max-w-[400px] h-[640px] rounded border border-slate-200 dark:border-slate-800 bg-white" />
+          )}
+          {undecided && !held && (
+            <div className="flex flex-wrap items-center gap-1">
+              <input type="text" value={handle} placeholder="投稿した人のアカウント名（@なし）" aria-label="投稿した人のアカウント名"
+                onChange={(e) => setHandle(e.target.value)}
+                className="min-w-0 flex-1 rounded border border-slate-300 dark:border-slate-700 bg-transparent px-2 py-1 text-sm" />
+              <button type="button" disabled={pending || !handle.trim()} onClick={() => run(() => lookupByHandleAction(p.id, handle))}
+                className="rounded border border-sky-600 px-2 py-1 text-xs font-semibold text-sky-700 dark:text-sky-400 disabled:opacity-40">アカウント名から読む</button>
+              <span className="w-full text-xs text-slate-400">投稿の上に出ているアカウント名を入れると、その人の最近の投稿から本文を読み、お店の候補を付けます（ビジネス／クリエイターのアカウントだけ）</span>
+            </div>
+          )}
+        </div>
+      )}
       {held && <p className="rounded bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 px-3 py-2 text-sm text-rose-800 dark:text-rose-200">承認できません：{p.holdReason}</p>}
       {p.moreShops && <p className="text-sm text-amber-700 dark:text-amber-300">ほかにもお店があります（11店以上）。元の投稿を見て、必要なら食レポマップから足してください。</p>}
       <ul className="space-y-2">

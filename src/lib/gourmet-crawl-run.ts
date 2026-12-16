@@ -46,6 +46,13 @@ async function usedToday(db: SupabaseClient): Promise<number> {
   return count ?? 0
 }
 
+/** 今日まだ使える AI の回数（巡回と、URL だけの食レポの読み取りで同じ上限を分け合う・2026-12-16） */
+export async function gourmetAiRemaining(db: SupabaseClient): Promise<{ remaining: number; limit: number }> {
+  const setting = await readSetting(db)
+  const limit = Number.isFinite(setting.daily_ai_limit) ? Number(setting.daily_ai_limit) : DEFAULT_DAILY_AI_LIMIT
+  return { remaining: Math.max(0, limit - (await usedToday(db))), limit }
+}
+
 /** 食レポマップのお店（OpenStreetMap 等の一覧＋市民が足したお店）。管理画面の「お店を探す」でも使う */
 export async function loadShops(db: SupabaseClient): Promise<ShopEntry[]> {
   const res = await fetch(`${GOURMET_MAP_URL}osm-shops.json`, { cache: 'no-store' })

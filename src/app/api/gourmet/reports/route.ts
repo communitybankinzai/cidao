@@ -3,6 +3,7 @@
 // POST  : 食レポを1件登録（multipart）。お店は shopRef か、新しいお店（newShopName・newShopLat・newShopLon・newShopAddress）
 //         noShop=1 はお店を選ばずに URL だけ送ったもの（2026-12-13）。地図には出さず、承認待ちの候補（gourmet_candidates・source=form）
 //         に入れて運営に知らせる。運営が /admin/gourmet でお店を付けて承認すると地図に出る。shopHint は ② に入れかけた店名（照合の手がかり）
+//         Instagram でアカウント名（handle）があれば、受け付けたあとに投稿を読んでお店の候補を付ける（2026-12-16・gourmet-url-lookup.ts）
 //         写真（image）は「自分の投稿です」（isOwn=1）のときだけ1枚。JPEG に作り直して位置情報を落とす
 //         snsOk=1 は「CBIのSNSで紹介してよい」。登録のたびに運営へ通知し、同意つきだけ SNS の下書き（承認制）を作る
 // DELETE: 自分の食レポの取り消し（同じ端末ID・送信から30分以内。行は消さず hidden=true）
@@ -16,6 +17,7 @@ import { memoTtl } from '@/lib/memo-ttl'
 import { announceGourmetReport, notifyAdminsOfPendingGourmet } from '@/lib/sns-announce'
 import { loadShops } from '@/lib/gourmet-crawl-run'
 import { matchShop } from '@/lib/gourmet-crawl'
+import { lookupFormCandidate } from '@/lib/gourmet-url-lookup'
 import { encodeRoadImage, MAX_ROAD_IMAGE_INPUT_BYTES } from '@/lib/disaster-road-media'
 import {
   MAX_ADDRESS, MAX_COMMENT, MAX_SHOP_NAME, insideGourmetArea, normalizeHandle, normalizeText,
@@ -440,6 +442,20 @@ async function submitWithoutShop(request: Request, supabase: NonNullable<ReturnT
     console.error('[gourmet POST noShop]', error.message)
     return json(request, { error: 'insert_failed' }, 500)
   }
-  after(() => notifyAdminsOfPendingGourmet({ url: p.sns.url, handle: p.handle, comment: p.comment, hint: p.hint, snsOk: p.snsOk }))
-  return json(request, { ok: true, pending: true, candidateId: row.id })
+  // Instagram でアカウント名が分かれば、その場でアカウントの最近の投稿から本文を読み、お店の候補を付ける（2026-12-16）。
+  // 応答を待たせないよう、受け付けたあとに行う。読めなくても候補はそのまま残り、運営が管理画面で選ぶ
+  const lookupMember = process.env.INGEST_BOT_MEMBER_ID ?? ''
+  const canLookup = p.sns.platform === 'instagram' && Boolean(p.handle) && Boolean(lookupMember)
+  after(async () => {
+    if (canLookup) {
+      try {
+        const r = await lookupFormCandidate(supabase, row.id, p.handle as string, { memberId: lookupMember })
+        console.warn('[gourmet POST noShop] lookup:', r.message)
+      } catch (e) {
+        console.error('[gourmet POST noShop] lookup failed:', e instanceof Error ? e.message : e)
+      }
+    }
+    await notifyAdminsOfPendingGourmet({ url: p.sns.url, handle: p.handle, comment: p.comment, hint: p.hint, snsOk: p.snsOk })
+  })
+  return json(request, { ok: true, pending: true, candidateId: row.id, lookup: canLookup })
 }

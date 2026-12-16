@@ -162,3 +162,14 @@ export function parseShopRef(raw: unknown): ShopRef | null {
   if (m) return { kind: m[1] as 'shop' | 'ff', ref: v, id: m[2] }
   return null
 }
+
+/** Instagram の投稿 URL から投稿の記号（shortcode）を取る。/p/・/reel/・/reels/・/tv/、前にアカウント名が付く形も（2026-12-16） */
+export function instagramShortcode(raw: string): string | null {
+  let u: URL
+  try { u = new URL(raw) } catch { return null }
+  if (!/(^|\.)instagram\.com$/i.test(u.hostname)) return null
+  const segs = u.pathname.split('/').filter(Boolean)
+  const i = segs.findIndex((s) => ['p', 'reel', 'reels', 'tv'].includes(s.toLowerCase()))
+  const code = i >= 0 ? segs[i + 1] : undefined
+  return code && /^[A-Za-z0-9_-]{5,40}$/.test(code) ? code : null
+}
