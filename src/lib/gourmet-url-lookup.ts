@@ -2,6 +2,7 @@
 //
 // Instagram の URL だけでは本文を読めない（URL から読む oEmbed は Meta の審査が要る・12-16 に (#10) で断られた）。
 // アカウント名が分かれば、巡回と同じ business_discovery でそのアカウントの最近の投稿を読み、同じ投稿を探して本文を AI で読む。
+// アカウント名が無ければ、これまで食レポを出したアカウントと巡回中の食レポ用アカウント（最大20）から探す（12-16 事業主決定 A）。
 //   - 読めるのはビジネス／クリエイターのアカウントだけ（個人のアカウントは読めない）
 //   - さかのぼれるのは最近の LOOKUP_LIMIT 件まで
 //   - AI の回数は巡回と同じ1日の上限に数える（purpose も巡回と同じ）
@@ -65,18 +66,57 @@ export async function findInstagramPost(
 
 export type LookupResult = { ok: boolean; message: string; shops: number }
 
+export const KNOWN_POSTERS_LIMIT = 20
+const SEARCH_CONCURRENCY = 5
+
 /**
- * URL だけの食レポの候補を、アカウント名から読んで、お店の候補を差し替える。
+ * アカウント名が分からないときに探す先：これまで食レポを地図に出した Instagram のアカウント（件数の多い順）と、
+ * 巡回中の食レポ用アカウント。重ねず最大 limit 件（2026-12-16 事業主決定 A）
+ */
+export async function knownInstagramPosters(db: SupabaseClient, limit = KNOWN_POSTERS_LIMIT): Promise<string[]> {
+  const { data: reports } = await db.from('gourmet_reports').select('author_handle')
+    .eq('platform', 'instagram').eq('hidden', false).not('author_handle', 'is', null).limit(5000)
+  const counts = new Map<string, number>()
+  for (const r of (reports ?? []) as Array<{ author_handle: string | null }>) {
+    const h = String(r.author_handle ?? '').trim().replace(/^@/, '').toLowerCase()
+    if (/^[a-z0-9._]{1,30}$/.test(h)) counts.set(h, (counts.get(h) ?? 0) + 1)
+  }
+  const { data: monitored } = await db.from('sns_monitor_accounts').select('username').eq('use_gourmet', true)
+  for (const m of (monitored ?? []) as Array<{ username: string | null }>) {
+    const h = String(m.username ?? '').trim().replace(/^@/, '').toLowerCase()
+    if (/^[a-z0-9._]{1,30}$/.test(h) && !counts.has(h)) counts.set(h, 0)
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([h]) => h)
+}
+
+/** 並べたアカウントの最近の投稿から、同じ投稿を探す（SEARCH_CONCURRENCY ずつ・見つかったら止める） */
+export async function searchPosters(
+  fetchFn: typeof fetch,
+  args: { igUserId: string; token: string; usernames: string[]; shortcode: string },
+): Promise<{ username: string; post: FoundPost } | null> {
+  for (let i = 0; i < args.usernames.length; i += SEARCH_CONCURRENCY) {
+    const batch = args.usernames.slice(i, i + SEARCH_CONCURRENCY)
+    const results = await Promise.all(batch.map((username) => findInstagramPost(fetchFn, { igUserId: args.igUserId, token: args.token, username, shortcode: args.shortcode })))
+    const k = results.findIndex((r) => r.ok)
+    if (k >= 0) return { username: batch[k], post: (results[k] as { ok: true; post: FoundPost }).post }
+    if (results.some((r) => !r.ok && r.reason === 'permission')) return null // 鍵の権限が無ければ、続けても読めない
+  }
+  return null
+}
+
+/**
+ * URL だけの食レポの候補を読んで、お店の候補を差し替える。
+ * アカウント名があればそのアカウントを、無ければ（空）これまでの投稿者から探す。
  * 運営がもう決めたお店がある候補・Instagram 以外・処理済みの候補は触らない。
  */
 export async function lookupFormCandidate(
   db: SupabaseClient,
   candidateId: string,
-  usernameRaw: string,
+  usernameRaw: string | null,
   opts: { memberId: string; fetchFn?: typeof fetch },
 ): Promise<LookupResult> {
-  const username = usernameRaw.trim().replace(/^@/, '')
-  if (!/^[A-Za-z0-9._]{1,30}$/.test(username)) return { ok: false, message: 'アカウント名の形が正しくありません（英数字・ピリオド・下線）', shops: 0 }
+  const given = (usernameRaw ?? '').trim().replace(/^@/, '')
+  if (given && !/^[A-Za-z0-9._]{1,30}$/.test(given)) return { ok: false, message: 'アカウント名の形が正しくありません（英数字・ピリオド・下線）', shops: 0 }
   const { data: c, error } = await db.from('gourmet_candidates')
     .select('id, source, platform, post_url, status, shops').eq('id', candidateId).maybeSingle()
   if (error || !c) return { ok: false, message: '候補が見つかりません', shops: 0 }
@@ -93,10 +133,29 @@ export async function lookupFormCandidate(
   const auth = (authRow?.value ?? null) as { user_id?: string; access_token?: string } | null
   if (!auth?.user_id || !auth.access_token) return { ok: false, message: 'Instagram の検索用の鍵が未登録です（/admin/sns）', shops: 0 }
 
-  const found = await findInstagramPost(opts.fetchFn ?? fetch, { igUserId: String(auth.user_id), token: String(auth.access_token), username, shortcode })
-  if (!found.ok) {
-    await db.from('gourmet_candidates').update({ author_handle: username }).eq('id', candidateId)
-    return { ok: false, message: `読めませんでした：${found.message}`, shops: 0 }
+  const fetchFn = opts.fetchFn ?? fetch
+  const key = { igUserId: String(auth.user_id), token: String(auth.access_token), shortcode }
+  let username: string
+  let found: { ok: true; post: FoundPost }
+  if (given) {
+    const r = await findInstagramPost(fetchFn, { ...key, username: given })
+    if (!r.ok) {
+      await db.from('gourmet_candidates').update({ author_handle: given }).eq('id', candidateId)
+      return { ok: false, message: `読めませんでした：${r.message}`, shops: 0 }
+    }
+    username = given
+    found = r
+  } else {
+    const usernames = await knownInstagramPosters(db)
+    const hit = usernames.length ? await searchPosters(fetchFn, { ...key, usernames }) : null
+    if (!hit) {
+      const note = `これまでの投稿者 ${usernames.length} アカウントの最近の ${LOOKUP_LIMIT} 件には見つからなかった（初めての投稿者かも）。投稿の上のアカウント名を入れて「アカウント名から読む」を押すか、元の投稿を見てお店を探してください`
+      const shops = ((c.shops ?? []) as StoredShop[]).map((s) => ({ ...s, reason: note }))
+      await db.from('gourmet_candidates').update({ shops }).eq('id', candidateId)
+      return { ok: false, message: `見つかりませんでした：${note}`, shops: 0 }
+    }
+    username = hit.username
+    found = { ok: true, post: hit.post }
   }
 
   let client = anthropicClient()

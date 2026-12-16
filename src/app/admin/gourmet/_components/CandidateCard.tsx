@@ -78,9 +78,9 @@ export function CandidateCard(p: Props) {
               <input type="text" value={handle} placeholder="投稿した人のアカウント名（@なし）" aria-label="投稿した人のアカウント名"
                 onChange={(e) => setHandle(e.target.value)}
                 className="min-w-0 flex-1 rounded border border-slate-300 dark:border-slate-700 bg-transparent px-2 py-1 text-sm" />
-              <button type="button" disabled={pending || !handle.trim()} onClick={() => run(() => lookupByHandleAction(p.id, handle))}
-                className="rounded border border-sky-600 px-2 py-1 text-xs font-semibold text-sky-700 dark:text-sky-400 disabled:opacity-40">アカウント名から読む</button>
-              <span className="w-full text-xs text-slate-400">投稿の上に出ているアカウント名を入れると、その人の最近の投稿から本文を読み、お店の候補を付けます（ビジネス／クリエイターのアカウントだけ）</span>
+              <button type="button" disabled={pending} onClick={() => run(() => lookupByHandleAction(p.id, handle))}
+                className="rounded border border-sky-600 px-2 py-1 text-xs font-semibold text-sky-700 dark:text-sky-400 disabled:opacity-40">{handle.trim() ? 'アカウント名から読む' : 'これまでの投稿者から探す'}</button>
+              <span className="w-full text-xs text-slate-400">空のまま押すと、これまで食レポを出した人（最大20アカウント）から探します。見つからなければ、投稿の上に出ているアカウント名を入れて押してください（ビジネス／クリエイターのアカウントだけ読めます）</span>
             </div>
           )}
         </div>
