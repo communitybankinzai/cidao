@@ -26,6 +26,7 @@ function rank(intro: { status: string } | null, videos: { status: string; owner_
   if (videos.some(v => v.status === 'failed')) return 4
   return 5
 }
+const jst = (iso: string) => new Date(iso).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const badge = (text: string, tone = '') => <span className={`rounded-full border px-2 py-0.5 text-xs font-normal ${tone}`}>{text}</span>
 
 export default async function TalentBankAdminPage() {
@@ -86,6 +87,21 @@ export default async function TalentBankAdminPage() {
     <div className="divide-y rounded-xl border">
       {rows.map(({ id, name, summary, intro, videos: own }) => {
         const latest = own[0]  // adminVideoQueue は新しい順
+        const live = intro?.status === 'published'
+        const introForms = <>
+          {/* 依頼したら古い「AI が下書きを書きました」を消す（key が変わると作り直される） */}
+          <ActionForm key={`draft:${intro?.status === 'owner_review' ? `req:${intro.requested_at}` : 'edit'}`} action={introAdminAction} successText="AI が下書きを書きました。下の欄で直せます。"><input type="hidden" name="memberId" value={id} />
+            <Button type="submit" name="intent" value="draft" variant="outline" size="sm">{intro ? 'AIで下書きを書き直す' : 'AIで下書き'}</Button>
+          </ActionForm>
+          <ActionForm key={`intro:${intro?.updated_at ?? 'none'}`} action={introAdminAction} successText="保存しました。"><input type="hidden" name="memberId" value={id} />
+            <textarea name="body" maxLength={400} rows={6} defaultValue={intro?.body ?? ''} className="w-full rounded border bg-background p-3" placeholder="AI の下書きを読んで直す（400字以内）" />
+            <label className="block">一読にかかった分数（必須）<input type="number" name="minutes" min={0} max={1440} step={1} required className="mt-2 block w-full rounded border bg-background p-3" /></label>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" name="intent" value="save" variant="outline">下書きとして保存</Button>
+              <Button type="submit" name="intent" value="request">{live ? '直した文で本人に再確認を依頼' : '本人に確認を依頼'}</Button>
+            </div>
+          </ActionForm>
+        </>
         return <details key={id} className="group">
           <summary className="flex cursor-pointer list-none items-center gap-3 p-3 hover:bg-muted/50">
             {latest?.storage_path
@@ -110,18 +126,19 @@ export default async function TalentBankAdminPage() {
               {intro?.status === 'returned' && intro.owner_comment && <p className="rounded border border-amber-500 p-2">本人から：{intro.owner_comment}</p>}
               {/* 依頼したあとも記録をもとに出し続ける（依頼すると下の欄が作り直され「保存しました」が消えるため・2026-12-07 事業主決定A） */}
               {intro?.status === 'owner_review' && <p role="status" className="rounded border border-sky-600 p-2">✓ 本人に確認を依頼しました{intro.requested_at ? `（${new Date(intro.requested_at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）` : ''}。本人の返事を待っています。</p>}
-              {/* 依頼したら古い「AI が下書きを書きました」を消す（key が変わると作り直される） */}
-              <ActionForm key={`draft:${intro?.status === 'owner_review' ? `req:${intro.requested_at}` : 'edit'}`} action={introAdminAction} successText="AI が下書きを書きました。下の欄で直せます。"><input type="hidden" name="memberId" value={id} />
-                <Button type="submit" name="intent" value="draft" variant="outline" size="sm">{intro ? 'AIで下書きを書き直す' : 'AIで下書き'}</Button>
-              </ActionForm>
-              <ActionForm key={`intro:${intro?.updated_at ?? 'none'}`} action={introAdminAction} successText="保存しました。"><input type="hidden" name="memberId" value={id} />
-                <textarea name="body" maxLength={400} rows={6} defaultValue={intro?.body ?? ''} className="w-full rounded border bg-background p-3" placeholder="AI の下書きを読んで直す（400字以内）" />
-                <label className="block">一読にかかった分数（必須）<input type="number" name="minutes" min={0} max={1440} step={1} required className="mt-2 block w-full rounded border bg-background p-3" /></label>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="submit" name="intent" value="save" variant="outline">下書きとして保存</Button>
-                  <Button type="submit" name="intent" value="request">本人に確認を依頼</Button>
-                </div>
-              </ActionForm>
+              {/* 掲載中は「本人の確認は済んでいる」と本文を先に見せ、書き直しの欄は畳む。
+                  掲載中に保存・依頼すると、本人が承認し直すまで公開画面から外れるため（2026-12-16 事業主決定A） */}
+              {live && <p role="status" className="rounded border border-green-700 p-2">✓ 本人が承認し、掲載中です{intro.owner_approved_at ? `（${jst(intro.owner_approved_at)}）` : ''}。本人の確認は済んでいます。</p>}
+              {live && <p className="whitespace-pre-wrap rounded border bg-muted/30 p-3">{intro.body}</p>}
+              {live
+                ? <details className="rounded border p-3">
+                    <summary className="cursor-pointer font-medium">紹介文を直す（2回目の確認依頼）</summary>
+                    <div className="mt-3 space-y-3">
+                      <p className="rounded border border-amber-500 p-2">⚠ ここで保存したり本人に確認を出したりすると、本人が承認し直すまで、今の紹介文は公開画面から外れます。直す必要がなければ、開かずにそのままで大丈夫です。</p>
+                      {introForms}
+                    </div>
+                  </details>
+                : introForms}
             </section>
 
             <section className="space-y-3 border-t pt-4">
