@@ -15,8 +15,18 @@ import { seniorPlaceColumns } from '@/lib/senior-place'
 import { cafePlaceColumns } from '@/lib/cafe-place'
 import { buildReviewText, textChanged } from '@/lib/content-review'
 import { reviewPost } from '@/lib/content-review-run'
+import { createServiceClient } from '@/lib/supabase/service'
 import { buildScanBulkNotice, checkScanBulkItems } from '@/lib/event-scan-bulk'
 import { PROPOSAL_CATEGORIES } from '@/lib/categories'
+
+// 掲載を断られた主催者（event_publish_holds）のイベントは、DB のトリガーが登録の時点で下書きにする（2026-12-18 事業主決定A）。
+// 下書きになったものは、全会員への「新しいイベント」の知らせも出さない。
+async function heldByPublishHold(eventId: string): Promise<boolean> {
+  const db = createServiceClient()
+  if (!db) return false
+  const { data } = await db.from('events').select('status').eq('id', eventId).maybeSingle()
+  return data?.status === 'draft'
+}
 
 type CreateInput = {
   title: string
@@ -170,6 +180,7 @@ export async function createEvent(input: CreateInput) {
 
   // 全メンバーへ新着通知（ベル＋Webプッシュ）。after() でレスポンス後に回す
   after(async () => {
+    if (await heldByPublishHold(data.id)) return
     // 投稿の自動類別（2026-11-22）。確度の高い重い区分は status='draft' で止め、全会員への通知は出さない
     const review = await reviewPost({
       targetType: 'event', targetId: data.id, action: 'create', authorId: user.id,
@@ -289,6 +300,7 @@ export async function createEventsFromScan(input: {
   // 知らせは1通にまとめる（催しの数だけ届かないようにする）
   const first = created[0]
   after(async () => {
+    if (await heldByPublishHold(first.id)) return
     const review = await reviewPost({
       targetType: 'event', targetId: first.id, action: 'create', authorId: user.id,
       title: first.title, text: buildReviewText(created.flatMap((c) => [c.title, c.description])),
@@ -382,6 +394,7 @@ export async function createEventBulk(input: CreateInput, occurrences: Occurrenc
   const bulkId = firstId
   after(async () => {
     if (!bulkId) return
+    if (await heldByPublishHold(bulkId)) return
     // 投稿の自動類別（2026-11-22）。止めたときは全日程を止め、全会員への通知は出さない
     const review = await reviewPost({
       targetType: 'event', targetId: bulkId, action: 'create', authorId: user.id,
