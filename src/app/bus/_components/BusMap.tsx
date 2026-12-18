@@ -1519,7 +1519,7 @@ export function BusMap() {
               )
             })}
             <p className="border-t border-slate-200 pt-2 text-xs leading-relaxed text-slate-600 dark:border-slate-700 dark:text-slate-300">
-              京成バス千葉セントラル（旧ちばレインボーバス）は、線とバス停だけを出しています。時刻表は準備中です。北総循環線など、新しい線はまだ入っていません。
+              京成バス千葉セントラル（旧ちばレインボーバス）は、線とバス停だけを出しています。時刻表は、会社からデータの提供と掲載のご協力が得られなかったため、載せていません（2026年12月）。北総循環線など、新しい線はまだ入っていません。
             </p>
           </section>
 
