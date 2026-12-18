@@ -149,7 +149,7 @@ const AREA_STYLE: Record<AreaCat, { color: string; label: string; note: string }
   none: { color: '#dc2626', label: 'バス停も駅も遠い', note: 'バス停まで600mより遠く、駅まで1kmより遠い' },
   far: { color: '#f97316', label: 'バス停がやや遠い', note: 'バス停まで300〜600m（駅は1kmより遠い）' },
   few: { color: '#eab308', label: '本数が少ない', note: '300m以内にバス停はあるが、平日の本数が1日20本より少ない' },
-  other: { color: '#38bdf8', label: 'ほかの会社のバス停が近い', note: '京成バスなど、この地図にまだ時刻表を入れていない会社のバス停が300m以内にある（本数は数えていません）' },
+  other: { color: '#38bdf8', label: 'ほかの会社のバス停が近い', note: '京成バスなど、この地図に時刻表を入れていない会社のバス停が300m以内にある（本数は数えていません）' },
   ok: { color: '#16a34a', label: '便利', note: '駅まで1km以内、または300m以内のバス停に平日1日20本以上' },
 }
 const AREA_ORDER: AreaCat[] = ['none', 'far', 'few', 'other', 'ok']
@@ -1127,7 +1127,7 @@ export function BusMap() {
                 <div className="space-y-3 rounded-lg border-2 border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950" data-testid="bus-why">
                   <p className="text-lg font-bold leading-relaxed text-amber-950 dark:text-amber-50">
                     {result.why === 'noTimes'
-                      ? `「${result.names.join('」と「')}」は京成バスのバス停です。京成バスの時刻は、まだ載せていません。`
+                      ? `「${result.names.join('」と「')}」は京成バスのバス停です。京成バスの時刻は、この地図には載せていません（会社のご協力が得られなかったため）。`
                       : result.why === 'ended'
                         ? query.byNow
                           ? 'きょうのバスは、もう終わりました。'
