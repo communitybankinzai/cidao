@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import { Button } from '@/components/ui/button'
 import OrgsBrowser from './_components/OrgsBrowser'
+import OrgCollabChatCard from './_components/OrgCollabChatCard'
 
 export default async function OrgsPage() {
   const supabase = await createClient()
@@ -76,6 +77,7 @@ export default async function OrgsPage() {
         }
       />
 
+      <OrgCollabChatCard />
       <OrgsBrowser orgs={merged} />
     </PageShell>
   )
