@@ -50,6 +50,13 @@ export default function TenkiPage() {
           </a>
           ）。予報は計算による目安です。
         </p>
+        <p>
+          マイページの「雨が降りだす前に受け取る」のお知らせは、
+          <a href="https://www.jma.go.jp/bosai/nowc/" target="_blank" rel="noopener noreferrer" className="underline">
+            気象庁ホームページ（高解像度降水ナウキャスト）
+          </a>
+          をもとに、CiDAO が町ごとに判定（加工）しています。出典：気象庁ホームページ。
+        </p>
       </div>
     </PageShell>
   )

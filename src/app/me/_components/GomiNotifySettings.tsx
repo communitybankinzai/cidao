@@ -16,6 +16,7 @@ import { useSaveSection } from './SaveGroup'
  * - 通知はベル🔔と、プッシュ許可済みの端末へのプッシュ（許可は上の「プッシュ通知設定」で行う）
  * - 2026-12-07 事業主決定A：枠を「住んでいる町のお知らせ」に広げ、町名は1回だけ入れて、ごみの日と近くの冠水道路を別々に選ぶ
  * - 2026-12-08 事業主決定A：近くの不審者情報（県警「くらしの安全マップ」に加わったら、リンクだけを知らせる）を足した
+ * - 2026-12-19 事業主決定B：雨の前のお知らせ（気象庁の降水ナウキャストで、町に30分以内に雨が来る見込みのとき）を足した
  * - 2026-12-10 新井さんの声「町が多くて探しにくい」→事業主「はい」：一覧を50音順（行ごとの見出し付き）にし、
  *   漢字か読み（ひらがな・カタカナ）で探す欄を足した。読みは src/lib/town-kana.ts
  */
@@ -36,41 +37,46 @@ export default function GomiNotifySettings({
   notify: initialNotify,
   flood: initialFlood,
   bouhan: initialBouhan,
+  rain: initialRain,
 }: {
   town: string
   notify: boolean
   flood: boolean
   bouhan: boolean
+  rain: boolean
 }) {
   const [town, setTown] = useState(initialTown)
   const [notify, setNotify] = useState(initialNotify)
   const [flood, setFlood] = useState(initialFlood)
   const [bouhan, setBouhan] = useState(initialBouhan)
+  const [rain, setRain] = useState(initialRain)
   // 保存済みの値（これと違えば「未保存」）
-  const [saved, setSaved] = useState({ town: initialTown, notify: initialNotify, flood: initialFlood, bouhan: initialBouhan })
+  const [saved, setSaved] = useState({ town: initialTown, notify: initialNotify, flood: initialFlood, bouhan: initialBouhan, rain: initialRain })
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null)
   const [query, setQuery] = useState('')
   const hits = useMemo(() => searchTowns(query), [query])
 
-  const dirty = town !== saved.town || notify !== saved.notify || flood !== saved.flood || bouhan !== saved.bouhan
+  const dirty = town !== saved.town || notify !== saved.notify || flood !== saved.flood || bouhan !== saved.bouhan || rain !== saved.rain
   const { saving: pending } = useSaveSection('gomi', dirty, async () => {
-    const r = await saveGomiPrefs({ town, notify, flood, bouhan })
+    const r = await saveGomiPrefs({ town, notify, flood, bouhan, rain })
     setStatus(r)
-    if (r.ok) setSaved({ town, notify, flood, bouhan })
+    if (r.ok) setSaved({ town, notify, flood, bouhan, rain })
     return r
   })
 
-  function save(nextTown: string, nextNotify: boolean, nextFlood: boolean = flood, nextBouhan: boolean = bouhan) {
+  function save(nextTown: string, nextNotify: boolean, nextFlood: boolean = flood, nextBouhan: boolean = bouhan, nextRain: boolean = rain) {
     // 保存中に重ねて押しても無視する（欄を灰色にすると、レ点が入ったか見えなくなるため disabled にしない：2026-12-07 事業主指摘）
     // 2026-12-12 からここでは保存しない。画面の下の「保存する」で保存する
     if (pending) return
     const n = nextTown !== '' && nextNotify
     const f = nextTown !== '' && nextFlood
     const b = nextTown !== '' && nextBouhan
+    const w = nextTown !== '' && nextRain
     setTown(nextTown)
     setNotify(n)
     setFlood(f)
     setBouhan(b)
+    setRain(w)
     setStatus(null)
   }
 
@@ -192,6 +198,25 @@ export default function GomiNotifySettings({
             {town === ''
               ? '町名を選ぶと受け取れます'
               : `千葉県警の「くらしの安全マップ」に、${town}の中心から約${BOUHAN_NEAR_RADIUS_KM}km以内の不審者の情報が加わったときにお知らせし、県警の地図へご案内します。地図に載るのは、発生からおよそ1か月後です`}
+          </span>
+        </span>
+      </label>
+
+      <label className={`flex items-start gap-2 ${town === '' ? 'opacity-50' : ''}`}>
+        <input
+          type="checkbox"
+          checked={rain}
+          disabled={town === ''}
+          aria-busy={pending}
+          onChange={(e) => save(town, notify, flood, bouhan, e.target.checked)}
+          className="mt-0.5 size-5 shrink-0 accent-sky-600"
+        />
+        <span>
+          <span className="text-sm text-slate-900 dark:text-slate-100">☔ 雨が降りだす前に受け取る</span>
+          <span className="block text-[11px] text-slate-500 mt-0.5">
+            {town === ''
+              ? '町名を選ぶと受け取れます'
+              : `気象庁の雨雲の予報（降水ナウキャスト）で、${town}にいま雨が降っておらず、30分以内に雨が降りだす見込みのときにお知らせします。同じ雨では1回だけ（3時間は重ねません）。夜22時〜朝6時は送りません。予報による目安なので、外れることがあります`}
           </span>
         </span>
       </label>

@@ -316,8 +316,9 @@ export async function saveBroadcastNotifyPref(input: { key: string; channel: str
  * - 町名は市の表にあるものだけ受け付ける。空にすると町名を消し、お知らせも止める
  * - 町名が無いままお知らせだけ入れることはできない
  * - flood は「近くの冠水道路のお知らせ」（member_residence.flood_notify・2026-12-07 追加）
+ * - rain は「雨の前のお知らせ」（member_residence.rain_notify・2026-12-19 追加）
  */
-export async function saveGomiPrefs(input: { town: string; notify: boolean; flood?: boolean; bouhan?: boolean }): Promise<{ ok: boolean; message: string }> {
+export async function saveGomiPrefs(input: { town: string; notify: boolean; flood?: boolean; bouhan?: boolean; rain?: boolean }): Promise<{ ok: boolean; message: string }> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { ok: false, message: 'ログインしてください' }
@@ -329,11 +330,13 @@ export async function saveGomiPrefs(input: { town: string; notify: boolean; floo
   const flood = input.flood === undefined ? undefined : town !== '' && input.flood === true
   // 近くの不審者情報のお知らせ（2026-12-08 事業主決定A）。渡されなかったときは今の値を変えない
   const bouhan = input.bouhan === undefined ? undefined : town !== '' && input.bouhan === true
+  // 雨の前のお知らせ（2026-12-19 事業主決定B）。渡されなかったときは今の値を変えない
+  const rain = input.rain === undefined ? undefined : town !== '' && input.rain === true
 
   const { error } = await supabase
     .from('member_residence')
     .upsert(
-      { member_id: user.id, town: town || null, gomi_notify: notify, ...(flood === undefined ? {} : { flood_notify: flood }), ...(bouhan === undefined ? {} : { bouhan_notify: bouhan }), ...(town ? {} : { flood_notify: false, bouhan_notify: false }) },
+      { member_id: user.id, town: town || null, gomi_notify: notify, ...(flood === undefined ? {} : { flood_notify: flood }), ...(bouhan === undefined ? {} : { bouhan_notify: bouhan }), ...(rain === undefined ? {} : { rain_notify: rain }), ...(town ? {} : { flood_notify: false, bouhan_notify: false, rain_notify: false }) },
       { onConflict: 'member_id' },
     )
   if (error) return { ok: false, message: `保存できませんでした：${error.message}` }
