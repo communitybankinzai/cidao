@@ -44,6 +44,7 @@ export function eventSourceLabel(externalSource: string | null | undefined): str
     case 'goguynet-cosmos': return '号外NET'
     case 'inzai-shimin-school': return 'いんざい市民スクール'
     case 'bighop': return 'BIG HOP'
+    case 'inzainet': return 'いんざいネット.com'
     default: return 'その他の情報元'
   }
 }

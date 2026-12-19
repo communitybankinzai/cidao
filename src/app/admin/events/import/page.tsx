@@ -32,7 +32,7 @@ export default async function AdminEventImportPage() {
   const monthStartJst = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Tokyo' }))
   monthStartJst.setDate(1)
   monthStartJst.setHours(0, 0, 0, 0)
-  const [{ data: cosmosRuns }, cosmosCandidates, { data: scanUsage }, { data: cityRuns }, { data: igRuns }, { data: igUsage }, igPause, { data: igAccountRuns }, { data: bighopRuns }, { data: aiCollectRuns }] = await Promise.all([
+  const [{ data: cosmosRuns }, cosmosCandidates, { data: scanUsage }, { data: cityRuns }, { data: igRuns }, { data: igUsage }, igPause, { data: igAccountRuns }, { data: bighopRuns }, { data: aiCollectRuns }, { data: inzainetRuns }] = await Promise.all([
     supabase
       .from('event_sync_runs')
       .select('id, started_at, finished_at, ok, dry_run, fetched, inserted, updated, unchanged, duplicates, skipped, errors, detail')
@@ -71,6 +71,12 @@ export default async function AdminEventImportPage() {
       .from('event_sync_runs')
       .select('id, started_at, finished_at, ok, dry_run, fetched, inserted, updated, unchanged, duplicates, skipped, errors, detail')
       .eq('source', 'ai-collect-chatgpt')
+      .order('started_at', { ascending: false })
+      .limit(8),
+    supabase
+      .from('event_sync_runs')
+      .select('id, started_at, finished_at, ok, dry_run, fetched, inserted, updated, unchanged, duplicates, skipped, errors, detail')
+      .eq('source', 'inzainet')
       .order('started_at', { ascending: false })
       .limit(8),
   ])
@@ -131,6 +137,8 @@ export default async function AdminEventImportPage() {
           <InzaiBunkaSyncRuns runs={(cityRuns ?? []) as SyncRunRow[]} subject="市サイト" unit="件" />
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 pt-2">BIG HOP（毎週月曜 06:45・キッチンカーとお知らせは除く）</p>
           <InzaiBunkaSyncRuns runs={(bighopRuns ?? []) as SyncRunRow[]} subject="BIG HOP" unit="件" />
+          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 pt-2">いんざいネット.com（毎朝 06:50・印西市内の記事だけ。市外と日付の読めない記事は除く）</p>
+          <InzaiBunkaSyncRuns runs={(inzainetRuns ?? []) as SyncRunRow[]} subject="いんざいネット.com" unit="件" />
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 pt-2">AI収集（ChatGPT から受け口 /api/events/candidates へ送られた候補）</p>
           <p className="text-xs text-slate-500">
             ウェブ上の告知を外部の AI が集めて送ったものです。必ず確認待ちで入り、公開するまで会員には見えず、通知も出ません。公開中の催しの変更・中止の知らせは ⚠ で出ます（自動では書き換えません）。

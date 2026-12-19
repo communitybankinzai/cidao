@@ -18,6 +18,7 @@ const SOURCE_LABEL: Record<string, string> = {
   'instagram-account': 'Instagramの投稿（自動）',
   'goguynet-cosmos': '号外NETから取り込み',
   bighop: 'BIG HOPのイベント（自動）',
+  inzainet: 'いんざいネット.comのイベント（自動）',
   'cocola-image-scan': 'チラシ画像の読み取り',
 }
 

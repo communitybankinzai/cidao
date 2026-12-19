@@ -68,6 +68,7 @@ const SOURCE_LABELS: Record<string, string> = {
   'goguynet-cosmos': '号外NET',
   'inzai-shimin-school': '市民スクール',
   bighop: 'BIG HOP',
+  inzainet: 'いんざいネット.com',
 }
 
 export function sourceLabel(externalSource: string | null | undefined): string {

@@ -51,6 +51,7 @@ const SOURCE_KIND_LABEL: Record<string, string> = {
   'goguynet-cosmos': 'goguynet',
   'inzai-shimin-school': 'いんざい市民スクール',
   bighop: 'BIG HOP',
+  inzainet: 'いんざいネット.com',
 }
 
 export function sourceKindLabel(externalSource: string | null | undefined): string {
