@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { PROPOSAL_CATEGORIES, categoryLabel } from '@/lib/categories'
 import { Avatar } from '@/components/ui/avatar'
@@ -68,6 +68,13 @@ const SORT_LABEL: Record<SortKey, string> = {
   created: '登録順',
 }
 
+// 選んだ並び替えを端末に覚えて、次に開いたときも同じ順で並べる（絞り込みは覚えない）
+const SORT_STORE_KEY = 'cidao_orgs_sort'
+
+function isSortKey(v: unknown): v is SortKey {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(SORT_LABEL, v)
+}
+
 // 情報更新日の表示用（例: 2026/8/9）。
 // サーバー（UTC）とブラウザ（JST）で日付がずれて hydration 不一致にならないよう Asia/Tokyo 固定
 function formatDate(s: string): string {
@@ -100,6 +107,28 @@ export default function OrgsBrowser({ orgs }: { orgs: Org[] }) {
   const [openOrg, setOpenOrg] = useState<Org | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [visible, setVisible] = useState(PAGE_SIZE)
+
+  useEffect(() => {
+    // 端末に覚えた並び替えは、描いた後にしか分からない（サーバーとずれないように effect で入れる）
+    let saved: string | null = null
+    try {
+      saved = window.localStorage.getItem(SORT_STORE_KEY)
+    } catch {
+      return
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (isSortKey(saved)) setSortKey(saved)
+  }, [])
+
+  const chooseSort = (k: SortKey) => {
+    setSortKey(k)
+    try {
+      if (k === 'name') window.localStorage.removeItem(SORT_STORE_KEY)
+      else window.localStorage.setItem(SORT_STORE_KEY, k)
+    } catch {
+      // 保存できない端末（プライベートモード等）では、その場の並び替えだけ効く
+    }
+  }
 
   const typeCounts = useMemo(() => {
     const c: Record<string, number> = {}
@@ -402,7 +431,7 @@ export default function OrgsBrowser({ orgs }: { orgs: Org[] }) {
 
           <FilterGroup title="並び替え">
             {(Object.keys(SORT_LABEL) as SortKey[]).map((k) => (
-              <FilterChip key={k} active={sortKey === k} onClick={() => setSortKey(k)}>
+              <FilterChip key={k} active={sortKey === k} onClick={() => chooseSort(k)}>
                 {SORT_LABEL[k]}
               </FilterChip>
             ))}
