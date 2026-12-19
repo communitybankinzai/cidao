@@ -8,6 +8,7 @@
 
 import { jstLocalToUtcIso } from '@/lib/datetime'
 import { diffDraft, type BighopExistingRow } from '@/lib/bighop/sync'
+import { decideSiteAutoPublish, insertedLabel } from '@/lib/event-sync/auto-publish'
 import {
   isSimilarTitle,
   todayJst,
@@ -121,10 +122,12 @@ export async function syncInzainet(db: InzainetSyncDb, opts: SyncOptions): Promi
   const existing = new Map((await db.listExisting()).map((r) => [r.external_source_id, r]))
   const others = await db.listOtherFutureEvents(today)
 
-  // 4. insert（下書き）／update（下書きのみ）
+  // 4. insert（欠けが無ければ公開・2026-12-19 事業主決定A）／update（下書きのみ。条件を満たせば公開に上げる）
   for (const c of candidates) {
     try {
-      const row = candidateToRow(c, opts.botMemberId)
+      const base = candidateToRow(c, opts.botMemberId)
+      const decision = decideSiteAutoPublish(base, today, !!opts.autoPublishStopped)
+      const row: EventRow = { ...base, status: decision.publish ? 'open' : 'draft' }
       const ex = existing.get(c.sourceId)
       if (!ex) {
         const dup = findDuplicate(c, others)
@@ -133,7 +136,7 @@ export async function syncInzainet(db: InzainetSyncDb, opts: SyncOptions): Promi
           continue
         }
         if (!dryRun) await db.insert(row)
-        result.inserted.push(`${c.date} ${row.title}`)
+        result.inserted.push(insertedLabel(c.date, row.title, decision))
         continue
       }
       if (ex.status !== 'draft') {
@@ -141,6 +144,7 @@ export async function syncInzainet(db: InzainetSyncDb, opts: SyncOptions): Promi
         continue
       }
       const patch = diffDraft(ex, row)
+      if (decision.publish) patch.status = 'open'
       if (Object.keys(patch).length === 0) {
         result.unchanged++
         continue

@@ -98,11 +98,11 @@ describe('syncBighop', () => {
   const fetchFn = (async () => new Response(HTML, { status: 200 })) as unknown as typeof fetch
   const now = new Date('2026-12-06T09:00:00+09:00')
 
-  it('今日以降の催しを下書きで入れ、キッチンカー・終わった記事・済んだ日は入れない', async () => {
+  it('今日以降の催しを公開で入れ（2026-12-19 自動公開）、キッチンカー・終わった記事・済んだ日は入れない', async () => {
     const { db, inserted } = fakeDb()
     const r = await syncBighop(db, { botMemberId: BOT, now, fetchFn })
     expect(r.ok).toBe(true)
-    expect(inserted.every((x) => x.status === 'draft' && x.external_source === 'bighop')).toBe(true)
+    expect(inserted.every((x) => x.status === 'open' && x.external_source === 'bighop')).toBe(true)
     expect(inserted.map((x) => x.external_source_id).sort()).toEqual([
       'bighop:137:2026-12-26',
       'bighop:286', // 東北物産展 12/5〜12/13（初日は過ぎたが最終日が先）

@@ -5,7 +5,8 @@ import { BulkFlyerImport } from './_components/BulkFlyerImport'
 import { KouhouPdfImport } from './_components/KouhouPdfImport'
 import { InzaiBunkaSyncRuns, type SyncRunRow } from './_components/InzaiBunkaSyncRuns'
 import { CosmosCandidates } from './_components/CosmosCandidates'
-import { getInstagramSyncPauseState, listCosmosCandidates, setInstagramSyncPaused } from './actions'
+import { getInstagramSyncPauseState, getSiteAutoPublishState, listCosmosCandidates, setInstagramSyncPaused, setSiteAutoPublishStopped } from './actions'
+import { SITE_AUTO_PUBLISH_SOURCES } from '@/lib/event-sync/auto-publish'
 import { describePauseState } from '@/lib/instagram-events/pause'
 
 export default async function AdminEventImportPage() {
@@ -90,6 +91,8 @@ export default async function AdminEventImportPage() {
   const igCallsMonth = igRows.filter((r) => new Date(r.created_at) >= monthStartJst).length
   const igCostTotal = igRows.reduce((s, r) => s + (r.est_cost_jpy ?? 0), 0)
   const igBudgetJpy = Number(process.env.INSTAGRAM_EVENT_SCAN_BUDGET_JPY) > 0 ? Number(process.env.INSTAGRAM_EVENT_SCAN_BUDGET_JPY) : 500
+  const siteAuto = await getSiteAutoPublishState()
+  const fmtStop = new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-6 md:p-12">
@@ -130,6 +133,30 @@ export default async function AdminEventImportPage() {
               市公式サイトの「イベント・お知らせ」カレンダーを 06:30 に読み、Instagram の #印西 の投稿を 06:35 に読んで、題名・日時・会場・入場料・出典URLだけを候補（下書き）にします。
               記事の本文や写真は転記しません。下の候補を確認して「公開」か「見送り」を押してください。見送ったものは翌日以降も再登場しません。
             </p>
+          </div>
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2">
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">サイトの取り込みの自動公開</p>
+            <p className="text-xs text-slate-500">
+              下の4つのサイトから取り込んだ催しは、欠けが無ければそのまま公開します。題名や会場が読めない・終わった・半年より先の催しは下書きに止め、「確認待ちの候補」に出します。
+              おかしな取り込みが続くときは「自動公開を止める」を押すと、その取り込み元は再開するまで下書きで入ります（すでに公開したものは「見送り」で外せます）。
+            </p>
+            <ul className="flex flex-wrap gap-2 text-xs">
+              {SITE_AUTO_PUBLISH_SOURCES.map(({ source, label }) => {
+                const stop = siteAuto.stopped[source]
+                return (
+                  <li key={source} className="flex items-center gap-2 rounded-md border border-slate-200 dark:border-slate-700 px-2 py-1">
+                    <span className={stop ? 'font-semibold text-amber-700 dark:text-amber-300' : 'font-semibold text-emerald-700 dark:text-emerald-300'}>
+                      {stop ? '⏸ ' : '▶ '}{label}：{stop ? `下書きで入れる（${stop.changed_at ? fmtStop.format(new Date(stop.changed_at)) : ''} に停止）` : '自動で公開'}
+                    </span>
+                    <form action={setSiteAutoPublishStopped.bind(null, source, !stop)}>
+                      <button type="submit" className="rounded border border-slate-300 px-2 py-0.5 text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">
+                        {stop ? '再開する' : '自動公開を止める'}
+                      </button>
+                    </form>
+                  </li>
+                )
+              })}
+            </ul>
           </div>
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">号外NET・ちいき新聞（コスモスパレット）</p>
           <InzaiBunkaSyncRuns runs={(cosmosRuns ?? []) as SyncRunRow[]} subject="地域メディアの記事" unit="件" />

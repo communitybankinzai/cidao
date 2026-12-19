@@ -95,6 +95,8 @@ export type SyncOptions = {
   now?: Date
   fetchFn?: typeof fetch
   log?: (msg: string) => void
+  /** サイトの取り込みの自動公開を止めているか（src/lib/event-sync/auto-publish.ts・2026-12-19）。true なら新しいものも下書き */
+  autoPublishStopped?: boolean
 }
 
 export type SyncResult = {

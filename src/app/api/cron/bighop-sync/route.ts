@@ -13,6 +13,8 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { BIGHOP_SOURCE } from '@/lib/bighop/events'
 import { syncBighop, type BighopExistingRow, type BighopSyncDb } from '@/lib/bighop/sync'
 import { emptyFailedResult, recordSyncRun } from '@/lib/event-sync/record-run'
+import { isSiteAutoPublishStopped } from '@/lib/event-sync/auto-publish'
+import { notifySiteAutoPublished } from '@/lib/event-sync/notify-auto-published'
 import type { EventRow, OtherEventRow, SyncResult } from '@/lib/inzai-bunka/sync'
 
 export const dynamic = 'force-dynamic'
@@ -79,7 +81,7 @@ async function handle(request: Request) {
   const startedAt = new Date()
   let result: SyncResult
   try {
-    result = await syncBighop(db, { botMemberId, dryRun, log: (m) => console.warn('[bighop-sync]', m) })
+    result = await syncBighop(db, { botMemberId, dryRun, autoPublishStopped: await isSiteAutoPublishStopped(supabase, 'bighop'), log: (m) => console.warn('[bighop-sync]', m) })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     await recordSyncRun(supabase, BIGHOP_SOURCE, startedAt, emptyFailedResult(message, dryRun))
@@ -87,6 +89,7 @@ async function handle(request: Request) {
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }
   await recordSyncRun(supabase, BIGHOP_SOURCE, startedAt, result)
+  await notifySiteAutoPublished(supabase, BIGHOP_SOURCE, startedAt, { dryRun, inserted: result.inserted.length, tag: 'bighop-sync' })
   console.log(
     `[bighop-sync] ${dryRun ? '(dry) ' : ''}calendar=${result.fetched.calendar} live=${result.fetched.list} candidates=${result.fetched.future} skipped=${result.skipped.length} inserted=${result.inserted.length} updated=${result.updated.length} unchanged=${result.unchanged} duplicates=${result.duplicates.length} errors=${result.errors.length}`,
   )

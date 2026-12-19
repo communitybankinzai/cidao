@@ -13,6 +13,8 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { INZAINET_SOURCE } from '@/lib/inzainet/events'
 import { syncInzainet, type InzainetExistingRow, type InzainetSyncDb } from '@/lib/inzainet/sync'
 import { emptyFailedResult, recordSyncRun } from '@/lib/event-sync/record-run'
+import { isSiteAutoPublishStopped } from '@/lib/event-sync/auto-publish'
+import { notifySiteAutoPublished } from '@/lib/event-sync/notify-auto-published'
 import type { EventRow, OtherEventRow, SyncResult } from '@/lib/inzai-bunka/sync'
 
 export const dynamic = 'force-dynamic'
@@ -79,7 +81,7 @@ async function handle(request: Request) {
   const startedAt = new Date()
   let result: SyncResult
   try {
-    result = await syncInzainet(db, { botMemberId, dryRun, log: (m) => console.warn('[inzainet-sync]', m) })
+    result = await syncInzainet(db, { botMemberId, dryRun, autoPublishStopped: await isSiteAutoPublishStopped(supabase, 'inzainet'), log: (m) => console.warn('[inzainet-sync]', m) })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     await recordSyncRun(supabase, INZAINET_SOURCE, startedAt, emptyFailedResult(message, dryRun))
@@ -87,6 +89,7 @@ async function handle(request: Request) {
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }
   await recordSyncRun(supabase, INZAINET_SOURCE, startedAt, result)
+  await notifySiteAutoPublished(supabase, INZAINET_SOURCE, startedAt, { dryRun, inserted: result.inserted.length, tag: 'inzainet-sync' })
   console.log(
     `[inzainet-sync] ${dryRun ? '(dry) ' : ''}list=${result.fetched.list} inzai=${result.fetched.merged} details=${result.fetched.details} candidates=${result.fetched.future} skipped=${result.skipped.length} inserted=${result.inserted.length} updated=${result.updated.length} unchanged=${result.unchanged} duplicates=${result.duplicates.length} errors=${result.errors.length}`,
   )

@@ -89,12 +89,12 @@ describe('syncInzaiShiminSchool', () => {
     return { db, inserted, updated }
   }
 
-  it('今日以降の7日程を下書きで入れる', async () => {
+  it('今日以降の7日程を公開で入れる（2026-12-19 自動公開）', async () => {
     const { db, inserted } = makeDb()
     const r = await syncInzaiShiminSchool(db, { botMemberId: BOT, fetchFn, now: new Date('2026-12-04T00:00:00+09:00') })
     expect(r.ok).toBe(true)
     expect(inserted).toHaveLength(7)
-    expect(inserted.every((x) => x.status === 'draft' && x.external_source === 'inzai-shimin-school')).toBe(true)
+    expect(inserted.every((x) => x.status === 'open' && x.external_source === 'inzai-shimin-school')).toBe(true)
     expect(inserted.find((x) => x.start_at.startsWith('2027-03-07'))?.title).toContain('（第3回）')
   })
 

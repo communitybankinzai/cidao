@@ -5,6 +5,7 @@
 //   → 他の経路（広報いんざい取り込み・手動）で同日・似た題名があれば insert しない
 
 import { jstLocalToUtcIso } from '@/lib/datetime'
+import { decideSiteAutoPublish, insertedLabel } from '@/lib/event-sync/auto-publish'
 import { upcomingMonths } from '@/lib/inzai-bunka/calendar'
 import { findDuplicateEvent, todayJst, type EventRow, type OtherEventRow, type SyncOptions, type SyncResult } from '@/lib/inzai-bunka/sync'
 import type { CosmosExistingRow, CosmosSyncDb } from '@/lib/goguynet/sync'
@@ -144,10 +145,12 @@ export async function syncInzaiCity(db: CosmosSyncDb, opts: SyncOptions): Promis
   const existing = new Map(existingRows.map((r) => [r.external_source_id, r]))
   const others: OtherEventRow[] = await db.listOtherFutureEvents(today)
 
-  // 4. insert（下書き）／update（下書きのみ）
+  // 4. insert（欠けが無ければ公開・2026-12-19 事業主決定A）／update（下書きのみ。条件を満たせば公開に上げる）
   for (const c of future) {
     try {
       let row = cityCandidateToRow(c, opts.botMemberId)
+      const decision = decideSiteAutoPublish(row, today, !!opts.autoPublishStopped)
+      row = { ...row, status: decision.publish ? 'open' : 'draft' }
       const ex = existing.get(c.sourceId)
       if (!ex) {
         // 市主催の催しは会場がばらばらなので、会場は問わず「同じ日に似た題名」で重複とみなす
@@ -157,7 +160,7 @@ export async function syncInzaiCity(db: CosmosSyncDb, opts: SyncOptions): Promis
           continue
         }
         if (!dryRun) await db.insert(row)
-        result.inserted.push(`${c.date} ${row.title}`)
+        result.inserted.push(insertedLabel(c.date, row.title, decision))
         continue
       }
       if (ex.status !== 'draft') {
@@ -166,6 +169,7 @@ export async function syncInzaiCity(db: CosmosSyncDb, opts: SyncOptions): Promis
       }
       if (c.periodEnd) row = widenPeriodRow(ex, row, c)
       const patch = diffDraft(ex, row)
+      if (decision.publish) patch.status = 'open'
       if (Object.keys(patch).length === 0) {
         result.unchanged++
         continue

@@ -15,6 +15,7 @@
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
 import { readPauseState, writePauseState, type PauseState } from '@/lib/instagram-events/pause'
+import { isSiteAutoPublishSource, readSiteAutoPublishState, writeSiteAutoPublishStopped, type SiteAutoPublishState } from '@/lib/event-sync/auto-publish'
 import { createClient as createSupabaseAdmin } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { jstLocalToUtcIso } from '@/lib/datetime'
@@ -276,6 +277,23 @@ export async function getInstagramSyncPauseState(): Promise<PauseState> {
 export async function setInstagramSyncPaused(paused: boolean): Promise<void> {
   await requireAdmin()
   await writePauseState(serviceClient(), paused, 'admin')
+  revalidatePath('/admin/events/import')
+}
+
+// ---------------------------------------------------------------------------
+// サイトの取り込みの自動公開を、取り込み元ごとに止める／再開する（2026-12-19 事業主決定A）
+// ---------------------------------------------------------------------------
+
+export async function getSiteAutoPublishState(): Promise<SiteAutoPublishState> {
+  await requireAdmin()
+  return readSiteAutoPublishState(serviceClient())
+}
+
+/** form action から呼ぶ（戻り値なし）。stopped=true で自動公開を止める（新しいものは下書きで入る）、false で再開 */
+export async function setSiteAutoPublishStopped(source: string, stopped: boolean): Promise<void> {
+  await requireAdmin()
+  if (!isSiteAutoPublishSource(source)) throw new Error(`unknown source: ${source}`)
+  await writeSiteAutoPublishStopped(serviceClient(), source, stopped, 'admin')
   revalidatePath('/admin/events/import')
 }
 

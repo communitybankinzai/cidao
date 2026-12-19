@@ -156,15 +156,15 @@ function fakeFetch(): { fn: typeof fetch; urls: string[] } {
 
 describe('syncInzainet', () => {
   const now = new Date('2026-12-19T01:00:00+09:00')
-  it('印西市内の記事だけページを読み、下書きで入れる。市外のページは読まない', async () => {
+  it('印西市内の記事だけページを読み、欠けが無ければ公開で入れる。市外のページは読まない', async () => {
     const { db, inserted } = memDb()
     const f = fakeFetch()
     const r = await syncInzainet(db, { botMemberId: BOT, fetchFn: f.fn, now })
     expect(f.urls.some((u) => u.includes('info-2611_04'))).toBe(false) // 我孫子市
     expect(r.skipped).toContain('市外（我孫子市）: 人形劇「三びきのやぎのがらがらどん」')
     const dog = inserted.find((x) => x.external_source_id === 'inzainet:14397')
-    expect(dog).toMatchObject({ status: 'draft', external_source: 'inzainet', proxy_registration: true, organizer_id: BOT, start_at: '2026-12-19T01:30:00.000Z' })
-    expect(inserted.every((x) => x.status === 'draft')).toBe(true)
+    expect(dog).toMatchObject({ status: 'open', external_source: 'inzainet', proxy_registration: true, organizer_id: BOT, start_at: '2026-12-19T01:30:00.000Z' })
+    expect(inserted.every((x) => x.status === 'open')).toBe(true)
     // 見本の無いページは 404 → 理由を付けて見送り、全体は止めない
     expect(r.fetched.detailFailed).toBeGreaterThan(0)
     expect(r.ok).toBe(true)
@@ -187,6 +187,19 @@ describe('syncInzainet', () => {
     expect(inserted.some((x) => x.external_source_id === 'inzainet:14397')).toBe(false)
     expect(updated.map((u) => u.id)).toEqual(['e2'])
     expect(r.unchanged).toBeGreaterThanOrEqual(1)
+  })
+  it('自動公開を止めているときは、新しいものを下書きで入れ、理由を残す', async () => {
+    const { db, inserted } = memDb()
+    const r = await syncInzainet(db, { botMemberId: BOT, fetchFn: fakeFetch().fn, now, autoPublishStopped: true })
+    expect(inserted.length).toBeGreaterThan(0)
+    expect(inserted.every((x) => x.status === 'draft')).toBe(true)
+    expect(r.inserted.every((l) => l.endsWith('〔下書き：自動公開を止めている〕'))).toBe(true)
+  })
+  it('下書きで入っている行は、条件を満たせば公開に上げる', async () => {
+    const base = { title: 'x', description: 'x', start_at: '2026-12-19T01:30:00Z', end_at: '2026-12-19T07:00:00Z', location: 'x' }
+    const { db, updated } = memDb([{ id: 'e2', external_source_id: 'inzainet:14375:2026-12-19', status: 'draft', ...base }])
+    await syncInzainet(db, { botMemberId: BOT, fetchFn: fakeFetch().fn, now })
+    expect(updated.find((u) => u.id === 'e2')?.patch.status).toBe('open')
   })
   it('dry ではどこにも書かない', async () => {
     const { db, inserted, updated } = memDb()

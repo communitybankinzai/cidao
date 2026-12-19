@@ -13,6 +13,8 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { INZAI_SHIMIN_SCHOOL_SOURCE } from '@/lib/inzai-shimin-school/school'
 import { syncInzaiShiminSchool, type SchoolExistingRow, type SchoolSyncDb } from '@/lib/inzai-shimin-school/sync'
 import { emptyFailedResult, recordSyncRun } from '@/lib/event-sync/record-run'
+import { isSiteAutoPublishStopped } from '@/lib/event-sync/auto-publish'
+import { notifySiteAutoPublished } from '@/lib/event-sync/notify-auto-published'
 import type { EventRow, OtherEventRow, SyncResult } from '@/lib/inzai-bunka/sync'
 
 export const dynamic = 'force-dynamic'
@@ -79,7 +81,7 @@ async function handle(request: Request) {
   const startedAt = new Date()
   let result: SyncResult
   try {
-    result = await syncInzaiShiminSchool(db, { botMemberId, dryRun, log: (m) => console.warn('[inzai-shimin-school-sync]', m) })
+    result = await syncInzaiShiminSchool(db, { botMemberId, dryRun, autoPublishStopped: await isSiteAutoPublishStopped(supabase, 'inzai-shimin-school'), log: (m) => console.warn('[inzai-shimin-school-sync]', m) })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     await recordSyncRun(supabase, INZAI_SHIMIN_SCHOOL_SOURCE, startedAt, emptyFailedResult(message, dryRun))
@@ -87,6 +89,7 @@ async function handle(request: Request) {
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }
   await recordSyncRun(supabase, INZAI_SHIMIN_SCHOOL_SOURCE, startedAt, result)
+  await notifySiteAutoPublished(supabase, INZAI_SHIMIN_SCHOOL_SOURCE, startedAt, { dryRun, inserted: result.inserted.length, tag: 'inzai-shimin-school-sync' })
   console.log(
     `[inzai-shimin-school-sync] ${dryRun ? '(dry) ' : ''}list=${result.fetched.list} future=${result.fetched.future} details=${result.fetched.details}/${result.fetched.detailFailed}fail inserted=${result.inserted.length} updated=${result.updated.length} unchanged=${result.unchanged} duplicates=${result.duplicates.length} errors=${result.errors.length}`,
   )

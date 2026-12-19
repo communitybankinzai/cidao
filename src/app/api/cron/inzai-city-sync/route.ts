@@ -12,6 +12,7 @@ import { INZAI_CITY_SOURCE } from '@/lib/inzai-city/calendar'
 import { syncInzaiCity } from '@/lib/inzai-city/sync'
 import type { CosmosExistingRow, CosmosSyncDb } from '@/lib/goguynet/sync'
 import { emptyFailedResult, recordSyncRun } from '@/lib/event-sync/record-run'
+import { isSiteAutoPublishStopped } from '@/lib/event-sync/auto-publish'
 import type { EventRow, OtherEventRow, SyncResult } from '@/lib/inzai-bunka/sync'
 
 export const dynamic = 'force-dynamic'
@@ -72,7 +73,7 @@ async function handle(request: Request) {
   const startedAt = new Date()
   let result: SyncResult
   try {
-    result = await syncInzaiCity(db, { botMemberId, dryRun, log: (m) => console.warn('[inzai-city-sync]', m) })
+    result = await syncInzaiCity(db, { botMemberId, dryRun, autoPublishStopped: await isSiteAutoPublishStopped(supabase, 'inzai-city-calendar'), log: (m) => console.warn('[inzai-city-sync]', m) })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     await recordSyncRun(supabase, INZAI_CITY_SOURCE, startedAt, emptyFailedResult(message, dryRun))
