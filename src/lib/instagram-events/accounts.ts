@@ -31,6 +31,18 @@ export type MonitorAccount = {
   gourmetHold?: string
   /** 取り込んだ催しを自動で公開する（既定 true）。false＝下書きのまま・2026-11-18 */
   autoPublish?: boolean
+  /** 止めてある行を、週1回だけ読み直す回（読めたら巡回に戻す・2026-12-20） */
+  retry?: boolean
+}
+
+/** 止めてある行のメモにこの印があれば、週1回だけ読み直し、読めたら巡回に戻す（運営が自分で止めた行には付けない） */
+export const RETRY_MARK = '【読めないため停止中・週1回自動で読み直し】'
+export const RETRY_INTERVAL_DAYS = 7
+
+/** メモから読み直しの印を外す（ほかに書いてあることは残す） */
+export function stripRetryMark(note: string | null | undefined): string | null {
+  const rest = (note ?? '').split(RETRY_MARK).join('').trim()
+  return rest === '' ? null : rest
 }
 
 export type AccountFetchResult =

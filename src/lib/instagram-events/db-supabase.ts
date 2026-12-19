@@ -7,7 +7,7 @@ import { estimateCost, unavailableCost } from '@/lib/ai/pricing'
 import { recordApiUsage } from '@/lib/talent-bank/usage'
 import type { EventRow, OtherEventRow } from '@/lib/inzai-bunka/sync'
 import { INSTAGRAM_HASHTAG_SOURCE } from './hashtag'
-import { INSTAGRAM_ACCOUNT_SOURCE, isAccountChildPlace, parseInstagramUsername, type MonitorAccount } from './accounts'
+import { INSTAGRAM_ACCOUNT_SOURCE, RETRY_INTERVAL_DAYS, RETRY_MARK, isAccountChildPlace, parseInstagramUsername, stripRetryMark, type MonitorAccount } from './accounts'
 import { INSTAGRAM_SCAN_PURPOSE, type IgAccountSyncDb } from './sync'
 
 export const INSTAGRAM_SOURCES = [INSTAGRAM_HASHTAG_SOURCE, INSTAGRAM_ACCOUNT_SOURCE] as const
@@ -142,16 +142,41 @@ export function makeIgSyncDb(supabase: SupabaseClient, botMemberId: string): IgA
         .order('created_at', { ascending: true })
         .limit(500)
       if (error) throw new Error(`listMonitorAccounts: ${error.message}`)
-      return ((data ?? []) as AccountRow[]).map((a) => ({
+      // 止めてある行のうち、読み直しの印があり、最後に試してから7日たった（または一度も試していない）ものを混ぜる
+      const retryBefore = new Date(Date.now() - RETRY_INTERVAL_DAYS * 86_400_000).toISOString()
+      const { data: retryData, error: retryErr } = await supabase
+        .from('sns_monitor_accounts')
+        .select('id, username, label, kind, org_id, child_place, child_place_keywords, use_events, use_gourmet, gourmet_hold, auto_publish')
+        .eq('platform', 'instagram')
+        .eq('enabled', false)
+        .like('note', `%${RETRY_MARK}%`)
+        .or(`last_checked_at.is.null,last_checked_at.lt.${retryBefore}`)
+        .limit(100)
+      if (retryErr) throw new Error(`listMonitorAccounts(retry): ${retryErr.message}`)
+      const rows = [
+        ...((data ?? []) as AccountRow[]).map((a) => ({ a, retry: false })),
+        ...((retryData ?? []) as AccountRow[]).map((a) => ({ a, retry: true })),
+      ]
+      return rows.map(({ a, retry }) => ({
         id: a.id, username: a.username, label: a.label, kind: a.kind, orgId: a.org_id,
         childPlace: isAccountChildPlace(a.child_place) ? a.child_place : null,
         keywords: Array.isArray(a.child_place_keywords) ? a.child_place_keywords : [],
         useEvents: a.use_events !== false, useGourmet: a.use_gourmet === true, gourmetHold: a.gourmet_hold ?? '',
         autoPublish: a.auto_publish !== false,
+        ...(retry ? { retry: true } : {}),
       })).filter((a) => a.useEvents || a.useGourmet)
     },
     async updateAccountStatus(id, patch) {
-      const { error } = await supabase.from('sns_monitor_accounts').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id)
+      const { resume, ...fields } = patch
+      const update: Record<string, unknown> = { ...fields, updated_at: new Date().toISOString() }
+      if (resume) {
+        // 読めるようになった止めてある行：巡回に戻し、メモから読み直しの印だけを外す
+        const { data: cur, error: readErr } = await supabase.from('sns_monitor_accounts').select('note').eq('id', id).maybeSingle()
+        if (readErr) throw new Error(`updateAccountStatus(resume): ${readErr.message}`)
+        update.enabled = true
+        update.note = stripRetryMark((cur as { note: string | null } | null)?.note)
+      }
+      const { error } = await supabase.from('sns_monitor_accounts').update(update).eq('id', id)
       if (error) throw new Error(`updateAccountStatus: ${error.message}`)
     },
   }

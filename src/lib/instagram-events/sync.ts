@@ -30,7 +30,7 @@ import {
   type IgMedia,
 } from './hashtag'
 import { autoPublishMark, decideAutoPublish, type AutoPublishDecision } from './auto-publish'
-import { INSTAGRAM_ACCOUNT_SOURCE, fetchAccountMedia, matchesAccountKeywords, mediaSince, type MonitorAccount } from './accounts'
+import { INSTAGRAM_ACCOUNT_SOURCE, RETRY_INTERVAL_DAYS, fetchAccountMedia, matchesAccountKeywords, mediaSince, type MonitorAccount } from './accounts'
 
 /** api_usage の purpose。管理画面の費用表示とここの予算判定が同じ値を見る */
 export const INSTAGRAM_SCAN_PURPOSE = 'event_scan_instagram'
@@ -71,10 +71,10 @@ export type IgSyncDb = {
 }
 
 export type IgAccountSyncDb = IgSyncDb & {
-  /** モニタ対象（有効なもの）。団体の sns_links.instagram と sns_monitor_accounts を合わせたもの */
+  /** モニタ対象（有効なもの＋読み直しの回が来た止めてある行）。団体の sns_links.instagram と sns_monitor_accounts を合わせたもの */
   listMonitorAccounts(): Promise<MonitorAccount[]>
-  /** 取得結果を書き戻す（行が無い＝null id のときは何もしない） */
-  updateAccountStatus(id: string, patch: { last_checked_at: string; last_error: string | null; last_post_at: string | null }): Promise<void>
+  /** 取得結果を書き戻す（行が無い＝null id のときは何もしない）。resume＝止めてあった行を巡回に戻す */
+  updateAccountStatus(id: string, patch: { last_checked_at: string; last_error: string | null; last_post_at: string | null; resume?: boolean }): Promise<void>
 }
 
 export type IgSyncOptions = SyncOptions & {
@@ -107,6 +107,8 @@ export type AccountReport = {
   fresh: number
   /** 条件語（アカウントの設定）に当たらず、読み取りの対象にしなかった新しい投稿の数 */
   skippedByKeyword?: number
+  /** 止めてあった行を読み直し、読めたので巡回に戻した */
+  resumed?: boolean
   error: string | null
 }
 
@@ -649,7 +651,7 @@ export async function syncInstagramAccounts(db: IgAccountSyncDb, opts: IgSyncOpt
     const fetched = await fetchAccountMedia(r.fetchFn, { igUserId: auth.user_id, token: auth.access_token, account, limit: opts.perAccountLimit ?? 12 })
     const checkedAt = new Date().toISOString()
     if (!fetched.ok) {
-      report.error = fetched.error
+      report.error = account.retry ? `${fetched.error}（止めたまま・${RETRY_INTERVAL_DAYS}日後にまた読み直す）` : fetched.error
       if (fetched.permissionDenied) permissionDenied = true
       if (account.id) await db.updateAccountStatus(account.id, { last_checked_at: checkedAt, last_error: fetched.error, last_post_at: null }).catch(() => {})
       return
@@ -670,7 +672,12 @@ export async function syncInstagramAccounts(db: IgAccountSyncDb, opts: IgSyncOpt
       await db.updateAccountStatus(account.id, {
         last_checked_at: checkedAt, last_error: null,
         last_post_at: lastPostAt && Number.isFinite(lastPostAt.getTime()) ? lastPostAt.toISOString() : null,
+        ...(account.retry ? { resume: true } : {}),
       }).catch(() => {})
+    }
+    if (account.retry) {
+      report.resumed = true
+      r.log(`@${account.username}：読めるようになったので巡回に戻した`)
     }
   })
 

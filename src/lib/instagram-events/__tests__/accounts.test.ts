@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fetchAccountMedia, instagramProfileUrl, matchesAccountKeywords, mediaSince, parseAccountKeywords, parseInstagramUsername, type MonitorAccount } from '../accounts'
+import { RETRY_MARK, fetchAccountMedia, instagramProfileUrl, matchesAccountKeywords, mediaSince, parseAccountKeywords, parseInstagramUsername, stripRetryMark, type MonitorAccount } from '../accounts'
 import { syncInstagramAccounts, type IgAccountSyncDb } from '../sync'
 import type { FlyerExtract } from '@/lib/event-flyer-extract'
 import type { EventRow } from '@/lib/inzai-bunka/sync'
@@ -224,6 +224,35 @@ describe('syncInstagramAccounts', () => {
     const r = await syncInstagramAccounts(fakeDb([]), { apiKey: 'k', botMemberId: BOT, now: NOW, fetchFn: graphFetch([]), extract: vi.fn() as never })
     expect(r.ok).toBe(true)
     expect(r.skipped[0]).toContain('モニタ対象のアカウントがありません')
+  })
+
+  it('止めてある行の読み直し（2026-12-20）：読めたら巡回に戻す・読めなければ止めたまま', async () => {
+    const okDb = fakeDb([{ ...shokokai, retry: true }])
+    const ok = await syncInstagramAccounts(okDb, { apiKey: 'k', botMemberId: BOT, now: NOW, fetchFn: graphFetch([]), extract: vi.fn() as never })
+    expect(ok.accounts?.[0]).toMatchObject({ error: null, resumed: true })
+    expect(okDb.status[0]).toMatchObject({ id: 'acc-1', last_error: null, resume: true })
+
+    const missing = (async () => new Response(JSON.stringify({ error: { message: 'Invalid user id', code: 110 } }), { status: 400 })) as unknown as typeof fetch
+    const ngDb = fakeDb([{ ...shokokai, retry: true }])
+    const ng = await syncInstagramAccounts(ngDb, { apiKey: 'k', botMemberId: BOT, now: NOW, fetchFn: missing, extract: vi.fn() as never })
+    expect(ng.accounts?.[0].error).toContain('止めたまま・7日後にまた読み直す')
+    expect(ng.accounts?.[0].resumed).toBeUndefined()
+    expect(ngDb.status[0]).not.toHaveProperty('resume')
+    expect(typeof ngDb.status[0].last_error).toBe('string')
+
+    // ふだんの行は読めても resume を付けない
+    const plainDb = fakeDb([shokokai])
+    await syncInstagramAccounts(plainDb, { apiKey: 'k', botMemberId: BOT, now: NOW, fetchFn: graphFetch([]), extract: vi.fn() as never })
+    expect(plainDb.status[0]).not.toHaveProperty('resume')
+  })
+})
+
+describe('stripRetryMark', () => {
+  it('読み直しの印だけを外し、ほかのメモは残す', () => {
+    expect(stripRetryMark(RETRY_MARK)).toBeNull()
+    expect(stripRetryMark(`${RETRY_MARK} 市の一覧から取り込み`)).toBe('市の一覧から取り込み')
+    expect(stripRetryMark('運営メモ')).toBe('運営メモ')
+    expect(stripRetryMark(null)).toBeNull()
   })
 })
 
