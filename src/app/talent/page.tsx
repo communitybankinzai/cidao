@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import { Button } from '@/components/ui/button'
 import { Avatar } from '@/components/ui/avatar'
 import { searchPublicProfiles } from '@/lib/talent-bank/profile/read'
+import TalentMatchLink from './_components/TalentMatchLink'
 
 // 2026-09-15 一本化：従来の公開PR（member_profiles_pr）は talent_profiles へ移し替えたので、一覧は新しい方だけを読む
 export default async function TalentPage({ searchParams }: { searchParams: Promise<{ q?: string; tag?: string; area?: string }> }) {
@@ -29,6 +30,8 @@ export default async function TalentPage({ searchParams }: { searchParams: Promi
           )
         }
       />
+
+      <TalentMatchLink />
 
       <form action="/talent" className="grid gap-3 rounded-lg border bg-white dark:bg-slate-900 p-4 sm:grid-cols-2">
         <label className="text-sm">キーワード<input name="q" defaultValue={filters.q} placeholder="表示名・紹介・タグ" maxLength={100} className="mt-1 w-full rounded border bg-background p-2" /></label>
