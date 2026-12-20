@@ -7,6 +7,7 @@ import {
   Bell,
   Bug,
   Building2,
+  CalendarCheck,
   CalendarDays,
   CircleHelp,
   House,
@@ -53,6 +54,7 @@ const MENU_GROUPS: {
       { href: DISASTER_MAP_URL, icon: ShieldAlert, label: '防災', note: '防災マップ（CBIの試作）・新しいタブで開く', external: true },
       { href: '/proposals', icon: Vote, label: '提案・投票する', note: 'まちへの提案を見る・投票する' },
       { href: '/talent', icon: Users, label: '人材をさがす', note: '登録メンバーのPRを見る' },
+      { href: '/chousei', icon: CalendarCheck, label: '日程調整', note: '候補の日時に ○△× を集める（答える人はログイン不要）' },
     ],
   },
   {
