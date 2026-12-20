@@ -12,7 +12,7 @@ import { announceOrgToSns } from '@/lib/sns-announce'
 import { TYPE_LABEL } from '@/lib/org-labels'
 import { recordWrite } from '@/lib/audit'
 import { isAwaitingRepresentative } from '@/lib/org-placeholder'
-import { acceptsInterest } from '@/lib/org-interest'
+import { acceptsInterest, canAcceptJoin } from '@/lib/org-interest'
 import { shouldDeleteOnReject, shouldPublishOnApprove } from '@/lib/org-visibility'
 import { orgSnsShareOnCreate } from '@/lib/org-sns-share'
 import { buildReviewText, textChanged } from '@/lib/content-review'
@@ -414,6 +414,12 @@ export async function requestJoinOrg(orgId: string) {
     // 既に active（申請中 or 承認済み）→ 何もしない冪等
     revalidatePath(`/orgs/${orgId}`)
     return { alreadyExists: true, status: existing.status, role: existing.role }
+  }
+
+  // 代表者のいない団体への参加は受け付けない（団体が知らないまま CiDAO 上だけ「参加」になるため・2026-12-20 事業主決定A）
+  const { data: target } = await supabase.from('organizations').select('representative_id').eq('id', orgId).maybeSingle()
+  if (!target || !canAcceptJoin(target.representative_id)) {
+    throw new Error('この団体は CiDAO 上の代表者がまだいないため、CiDAO からは参加の申し込みができません')
   }
 
   if (existing && existing.left_at !== null) {

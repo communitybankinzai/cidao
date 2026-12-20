@@ -9,6 +9,7 @@ import { OrgLogo } from '@/components/ui/org-logo'
 import { categoryLabel } from '@/lib/categories'
 import { canUserEditOrg } from '@/lib/org-permissions'
 import { isAwaitingRepresentative } from '@/lib/org-placeholder'
+import { canAcceptJoin } from '@/lib/org-interest'
 import { TYPE_LABEL, legalFormLabel } from '@/lib/org-labels'
 import { requestJoinOrg, approveMembership, verifyOrgInfo } from '../actions'
 import { InterestForm } from './_components/InterestForm'
@@ -325,7 +326,13 @@ export default async function OrgDetailPage({ params }: { params: Promise<{ id: 
 
         <section className="bg-white dark:bg-slate-900 border rounded-lg p-6 space-y-3">
           <h2 className="text-sm font-semibold uppercase text-slate-500">参加 / 加入</h2>
-          {!user ? (
+          {/* 代表者のいない団体（取り込みで載せた団体）は、参加の申し込みを受ける人がいないので受け付けない
+              （2026-12-20 事業主決定A「募集していない団体にあっせんはできない」）。すでに参加している人の表示はそのまま */}
+          {!myActiveMembership && !canAcceptJoin(org.representative_id) ? (
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              この団体は CiDAO 上の代表者がまだいないため、CiDAO からは参加の申し込みができません。
+            </p>
+          ) : !user ? (
             <Link href={`/login?next=/orgs/${id}`}><Button>ログイン</Button></Link>
           ) : myActiveMembership ? (
             <p className="text-sm">

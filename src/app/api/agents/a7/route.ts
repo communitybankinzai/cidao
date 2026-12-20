@@ -8,6 +8,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase/server'
 import { PROPOSAL_CATEGORIES } from '@/lib/categories'
 import { TYPE_LABEL } from '@/lib/org-labels'
+import { joinAcceptanceLabel } from '@/lib/org-interest'
 
 const MODEL = 'claude-opus-4-7'
 const MAX_TOKENS = 4096
@@ -28,6 +29,14 @@ const A7_PERSONA = `あなたは CiDAO（印西市民 DAO）のマッチング�
 - 記載されていない団体について聞かれたら、推測せず「現時点では情報を持っていません」と正直に伝える。
 - カテゴリは PROPOSAL_CATEGORIES（machizukuri / kodomo / fukushi / kankyo / bunka / bosai / tabunka / sangyo / gyosei / other）で分類されている。
 
+参加受付の扱い（重要・CiDAO は募集していない団体へのあっせんをしない）:
+- 各団体の「参加受付」を必ず見る。参加先として勧めてよいのは「募集中」「受付あり」の団体だけ。
+- 「受付なし（代表者未登録）」「受付なし（募集していない）」の団体は、参加先・ボランティア先として勧めない。
+  関心に合う場合は「こういう活動をしている団体もあります（活動を知る参考）」として紹介してよいが、
+  必ず「CiDAO からは参加の申し込みができません」と添える。「参加できます」「活動に加われます」「受け入れています」とは書かない。
+- 団体の受け入れ状況（高校生を受け入れている・初心者歓迎など）は、団体リストに書かれていない限り推測で書かない。
+- 団体リストに無い窓口・連絡先・問い合わせ先を案内しない。
+
 絶対にやらないこと:
 - 団体情報を捏造する（団体名・連絡先・代表者など）
 - ユーザーの個人情報を引き出すような誘導
@@ -39,6 +48,7 @@ type OrgRow = {
   type: string
   description: string | null
   recruitment_status: string
+  representative_id: string | null
   organization_categories: { category: string }[] | null
 }
 
@@ -48,7 +58,7 @@ function buildOrgsBlock(orgs: OrgRow[]): string {
       const cats = (o.organization_categories ?? []).map((c) => c.category).join(',') || '-'
       const type = TYPE_LABEL[o.type] ?? o.type
       const desc = (o.description ?? '').replace(/\s+/g, ' ').slice(0, 200) || '（概要未登録）'
-      return `[${o.id}] ${o.name} / ${type} / cats=${cats}\n  ${desc}`
+      return `[${o.id}] ${o.name} / ${type} / cats=${cats} / 参加受付=${joinAcceptanceLabel(o.recruitment_status, o.representative_id)}\n  ${desc}`
     })
     .join('\n')
 }
@@ -108,7 +118,7 @@ export async function POST(request: Request) {
   // 全公開団体 + カテゴリを取得
   const { data: orgs } = await supabase
     .from('organizations')
-    .select('id, name, type, description, recruitment_status, organization_categories(category)')
+    .select('id, name, type, description, recruitment_status, representative_id, organization_categories(category)')
     .eq('public_flag', true)
     .order('name')
 

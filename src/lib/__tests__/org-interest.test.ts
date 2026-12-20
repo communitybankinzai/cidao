@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { acceptsInterest, interestPrompt } from '../org-interest'
+import { acceptsInterest, canAcceptJoin, interestPrompt, joinAcceptanceLabel } from '../org-interest'
 import { PLACEHOLDER_REPRESENTATIVE_ID } from '../org-placeholder'
 
 const REP = '11111111-1111-4111-8111-111111111111'
@@ -24,6 +24,18 @@ describe('interestPrompt（団体ページの申し出の欄・2026-12-20）', (
       expect(p?.title).toBe('この団体の活動に関心がある方へ')
       expect(p?.title).not.toContain('募集')
     }
+  })
+  it('「この団体に参加する」は代表者のいる団体だけ（canAcceptJoin）', () => {
+    expect(canAcceptJoin(REP)).toBe(true)
+    expect(canAcceptJoin(PLACEHOLDER_REPRESENTATIVE_ID)).toBe(false)
+    expect(canAcceptJoin(null)).toBe(false)
+  })
+  it('AI に渡す参加受付の札', () => {
+    expect(joinAcceptanceLabel('open', PLACEHOLDER_REPRESENTATIVE_ID)).toBe('受付なし（代表者未登録）')
+    expect(joinAcceptanceLabel('closed', REP)).toBe('受付なし（募集していない）')
+    expect(joinAcceptanceLabel('invitation_only', REP)).toBe('受付なし（募集していない）')
+    expect(joinAcceptanceLabel('open', REP)).toBe('募集中')
+    expect(joinAcceptanceLabel('unknown', REP)).toBe('受付あり（募集の状況は未設定）')
   })
   it('acceptsInterest は欄を出す団体だけ true', () => {
     expect(acceptsInterest('unknown', REP)).toBe(true)
