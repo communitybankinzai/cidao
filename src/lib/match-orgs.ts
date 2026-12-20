@@ -3,6 +3,7 @@
 
 import Anthropic from '@anthropic-ai/sdk'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { canAcceptJoin } from '@/lib/org-interest'
 
 const CANDIDATE_LIMIT = 30
 const TOP_N = 5
@@ -13,6 +14,8 @@ export type EnrichedMatch = {
   description: string | null
   type: string
   recruitment_status: 'open' | 'closed' | 'invitation_only' | 'unknown'
+  /** CiDAO から参加を申し込めるか（代表者のいない団体は false・2026-12-20 事業主決定A） */
+  accepts_join: boolean
   score: number
   reason: string
 }
@@ -57,7 +60,7 @@ export async function findMatchingOrgs(
   // 募集停止中 (closed) と招待制 (invitation_only) は除外、open と unknown のみ
   const { data: orgs } = await supabase
     .from('organizations')
-    .select('id, name, description, type, recruitment_status')
+    .select('id, name, description, type, recruitment_status, representative_id')
     .in('id', candidateIds)
     .eq('public_flag', true)
     .in('recruitment_status', ['open', 'unknown'])
@@ -68,6 +71,7 @@ export async function findMatchingOrgs(
     description: o.description ?? '',
     type: o.type,
     recruitment_status: o.recruitment_status,
+    accepts_join: canAcceptJoin(o.representative_id),
     overlap: overlapByOrg.get(o.id) ?? 0,
   }))
 
@@ -83,6 +87,7 @@ export async function findMatchingOrgs(
           description: c.description || null,
           type: c.type,
           recruitment_status: c.recruitment_status,
+          accepts_join: c.accepts_join,
           score: Math.min(1, c.overlap / interests.length),
           reason: `あなたの興味分野と ${c.overlap} 件のカテゴリが一致`,
         })),
@@ -105,6 +110,7 @@ export async function findMatchingOrgs(
           description: c.description || null,
           type: c.type,
           recruitment_status: c.recruitment_status,
+          accepts_join: c.accepts_join,
           score: Math.min(1, c.overlap / interests.length),
           reason: 'カテゴリ重なり（AI rerank 未設定）',
         })),
@@ -193,6 +199,7 @@ export async function findMatchingOrgs(
         description: c.description || null,
         type: c.type,
         recruitment_status: c.recruitment_status,
+          accepts_join: c.accepts_join,
         score: m.score,
         reason: m.reason,
       }

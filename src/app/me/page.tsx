@@ -19,6 +19,11 @@ import { PushToggle } from '@/components/PushToggle'
 import { PushNudge } from '@/components/PushNudge'
 import { InstallNudge } from '@/components/InstallNudge'
 
+const REFERENCE_ONLY_BADGE = {
+  label: '📖 活動を知る参考・CiDAO からは申し込めません',
+  className: 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-200 dark:border-amber-800',
+}
+
 const RECRUITMENT_BADGE: Record<string, { label: string; className: string }> = {
   open: {
     label: '🟢 募集中',
@@ -205,7 +210,10 @@ export default async function MyPage({
             ) : (
               <ul className="space-y-3">
                 {matchResult.map((m) => {
-                  const badge = RECRUITMENT_BADGE[m.recruitment_status] ?? RECRUITMENT_BADGE.unknown
+                  // 代表者のいない団体は「活動を知る参考」の札にする（2026-12-20 事業主決定A。参加は申し込めないため）
+                  const badge = m.accepts_join
+                    ? (RECRUITMENT_BADGE[m.recruitment_status] ?? RECRUITMENT_BADGE.unknown)
+                    : REFERENCE_ONLY_BADGE
                   return (
                     <li key={m.org_id}>
                       <Link
@@ -231,7 +239,7 @@ export default async function MyPage({
               </ul>
             )}
             <p className="text-[10px] text-slate-400">
-              ⚪ 募集状況未確認の団体は、本物の代表者による情報更新（claim）待ちの状態です。問い合わせ前に印西市市民活動支援センター等で活動状況をご確認ください。
+              📖 の団体は、公開されている資料から載せた団体で、CiDAO 上の代表者がまだいません。CiDAO からは参加を申し込めないので、活動を知る参考としてご覧ください。
             </p>
             <div className="text-right">
               <Link href="/orgs" className="text-xs text-slate-500 hover:underline">
