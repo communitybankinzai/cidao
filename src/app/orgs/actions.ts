@@ -12,6 +12,7 @@ import { announceOrgToSns } from '@/lib/sns-announce'
 import { TYPE_LABEL } from '@/lib/org-labels'
 import { recordWrite } from '@/lib/audit'
 import { isAwaitingRepresentative } from '@/lib/org-placeholder'
+import { acceptsInterest } from '@/lib/org-interest'
 import { shouldDeleteOnReject, shouldPublishOnApprove } from '@/lib/org-visibility'
 import { orgSnsShareOnCreate } from '@/lib/org-sns-share'
 import { buildReviewText, textChanged } from '@/lib/content-review'
@@ -204,10 +205,14 @@ export async function expressInterest(orgId: string, message: string, contactOk:
 
   const { data: org } = await supabase
     .from('organizations')
-    .select('id, name, contact_email')
+    .select('id, name, contact_email, representative_id, recruitment_status')
     .eq('id', orgId)
     .single()
   if (!org) throw new Error('団体が見つかりません')
+  // 画面で申し出の欄を出さない団体（届け先がない・募集していない）への送信は止める（2026-12-20）
+  if (!acceptsInterest(org.recruitment_status, org.representative_id)) {
+    throw new Error('この団体は、いまは CiDAO から申し出を受け付けていません')
+  }
 
   const { data: inserted, error: insertErr } = await supabase
     .from('org_interests')

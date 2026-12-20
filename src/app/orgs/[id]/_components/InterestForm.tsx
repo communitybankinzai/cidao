@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react'
 import { Button } from '@/components/ui/button'
 import { expressInterest } from '../../actions'
+import { interestPrompt } from '@/lib/org-interest'
 
 export function InterestForm({
   orgId,
@@ -11,6 +12,7 @@ export function InterestForm({
   isLoggedIn,
   hasOrgEmail,
   recruitmentStatus,
+  representativeId,
 }: {
   orgId: string
   orgName: string
@@ -18,6 +20,7 @@ export function InterestForm({
   isLoggedIn: boolean
   hasOrgEmail: boolean
   recruitmentStatus: string | null
+  representativeId: string | null
 }) {
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
@@ -26,18 +29,20 @@ export function InterestForm({
   const [result, setResult] = useState<{ ok: boolean; emailSent: boolean; emailError: string | null; hasOrgEmail: boolean } | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  // 団体が「募集していない」「紹介・招待のみ」を選んでいるときは応募動線ごと出さない
-  // （設定は /orgs/[id]/edit の「メンバー募集状況」。既定の unknown / open では表示する）
-  if (recruitmentStatus === 'closed' || recruitmentStatus === 'invitation_only') return null
+  // 出すか・見出しは src/lib/org-interest.ts で決める（2026-12-20 事業主決定A「届け先で分ける」）：
+  // 「募集していない」「紹介・招待のみ」と、代表者が本登録していない団体（届け先がない）では出さない。
+  // 「募集しています」は「募集中」を選んだ団体だけ。未設定なら「この団体の活動に関心がある方へ」
+  const prompt = interestPrompt(recruitmentStatus, representativeId)
+  if (!prompt) return null
 
   if (!isLoggedIn) {
     return (
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 text-sm space-y-2">
         <p className="text-slate-700 dark:text-slate-300">
-          <span className="font-semibold">この団体で活動したい人を募集しています</span>
+          <span className="font-semibold">{prompt.title}</span>
         </p>
         <p className="text-xs text-slate-500">
-          登録メンバーになると、このような団体に「活動に参加したい」と申し出ることができます。
+          {prompt.loggedOutNote}
         </p>
         <a
           href={`/login?next=/orgs/${orgId}`}
@@ -104,7 +109,7 @@ export function InterestForm({
     return (
       <div className="bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-lg p-4 text-sm space-y-2">
         <p className="font-semibold text-slate-900 dark:text-slate-100">
-          🤝 この団体で活動したい人を募集しています
+          🤝 {prompt.title}
         </p>
         <p className="text-xs text-slate-500 dark:text-slate-400">
           {hasOrgEmail

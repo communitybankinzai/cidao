@@ -312,6 +312,7 @@ export default async function OrgDetailPage({ params }: { params: Promise<{ id: 
           isLoggedIn={!!user}
           hasOrgEmail={!!org.contact_email}
           recruitmentStatus={org.recruitment_status ?? null}
+          representativeId={org.representative_id ?? null}
         />
 
         {(myActiveMembership?.status === 'confirmed' || canEdit) && (
