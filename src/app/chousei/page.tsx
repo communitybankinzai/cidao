@@ -8,6 +8,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 
 // 日程調整（2026-12-21 事業主決定A）。「調整さん」のように候補の日時に ○△× を集める道具。
 // 作る人だけ CiDAO にログイン、答える人はログインなしでリンクから答える。リンクを知っている人だけが見られる。
+// 試作として公開（2026-12-21 事業主指示「提案をまず上げてから試作として公開」）。続けるかは提案 ac8c9462 の投票で決める
+const PROPOSAL_URL = '/proposals/ac8c9462-cce6-4a37-aa7a-644e3d91716e'
 
 export const metadata: Metadata = {
   title: '日程調整 | CiDAO',
@@ -43,7 +45,7 @@ export default async function ChouseiTopPage() {
 
   return (
     <PageShell feature="help" width="narrow">
-      <CbiBand icon={CalendarCheck} eyebrow="CiDAO くらしの道具" title="日程調整" lead="候補の日時を並べてリンクを送るだけ。集まりやすい日がひと目で分かります。" tips={TIPS} />
+      <CbiBand icon={CalendarCheck} eyebrow="CiDAO くらしの道具（試作）" title="日程調整" lead="候補の日時を並べてリンクを送るだけ。集まりやすい日がひと目で分かります。" tips={TIPS} />
 
       <Link
         href={newHref}
@@ -54,6 +56,13 @@ export default async function ChouseiTopPage() {
         新しく日程調整を作る
       </Link>
       {!user && <p className="text-center text-xs text-slate-500 dark:text-slate-400">作るときだけ CiDAO へのログインが必要です（答える人は不要）。</p>}
+
+      <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm leading-relaxed text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+        この道具は<b>試作</b>です。使う人が少なければ、公開を終えます。続けるかどうかは、提案への投票で決めます（12月31日まで）。
+        <Link href={PROPOSAL_URL} prefetch={false} className="ml-1 font-semibold underline">
+          提案を見る・投票する
+        </Link>
+      </p>
 
       <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">使い方</h2>

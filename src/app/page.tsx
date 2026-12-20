@@ -217,7 +217,7 @@ export default async function Home() {
           <RoundLink href="/shisetsu" icon={MapPinned} label="施設" color="emerald" track="shisetsu" />
           {/* 印西のてんき（2026-12-06）。Open-Meteo の今・12時間の雨・7日間 */}
           <RoundLink href="/tenki" icon={CloudSun} label="天気" color="orange" track="tenki" />
-          {/* 日程調整（2026-12-21 事業主決定A）。候補の日時に ○△× を集める。作る人だけログイン・答える人はログインなし */}
+          {/* 日程調整（2026-12-21 試作・事業主決定A）。候補の日時に ○△× を集める。作る人だけログイン・答える人はログインなし。提案 ac8c9462 の試作 */}
           <RoundLink href="/chousei" icon={CalendarCheck} label="日程" color="blue" track="chousei" />
         </RoundRow>
         {/* 実例を見た人を、次の「あったらいいな」の提案へつなぐ（2026-11-23 事業主決定）。未ログインはログイン後に投稿画面へ */}
