@@ -9,6 +9,7 @@ import { PROPOSAL_CATEGORIES } from '@/lib/categories'
 import { createEvent, createEventBulk } from '../actions'
 import { ImageScanField } from './_components/ImageScanField'
 import { OrganizerPicker } from './_components/OrganizerPicker'
+import { SubmitButton } from './_components/SubmitButton'
 import { ChildPlaceField } from '../_components/ChildPlaceField'
 import { SeniorPlaceField } from '../_components/SeniorPlaceField'
 import { CafePlaceField } from '../_components/CafePlaceField'
@@ -148,7 +149,7 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
         </div>
         <div className="flex justify-end gap-2">
           <Link href="/events"><Button variant="outline" type="button">キャンセル</Button></Link>
-          <Button type="submit">登録</Button>
+          <SubmitButton />
         </div>
       </form>
     </div>
