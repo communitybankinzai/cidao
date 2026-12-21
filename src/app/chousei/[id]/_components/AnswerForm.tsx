@@ -152,6 +152,7 @@ function AnswerFormInner({
                         key={a}
                         type="button"
                         role="radio"
+                        data-instant="true"
                         aria-checked={on}
                         aria-label={`${o.label}：${ANSWER_LABEL[a]}`}
                         onClick={() => setAnswers((x) => ({ ...x, [o.id]: a }))}

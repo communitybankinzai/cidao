@@ -93,13 +93,14 @@ export default async function ChouseiPollPage({
           <table className="min-w-full border-collapse text-sm">
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800">
-                <th scope="col" className="sticky left-0 z-10 min-w-36 bg-slate-50 px-3 py-2 text-left font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">候補</th>
-                <th scope="col" className="px-2 py-2 text-center font-semibold text-emerald-700 dark:text-emerald-300">○</th>
-                <th scope="col" className="px-2 py-2 text-center font-semibold text-amber-600 dark:text-amber-300">△</th>
-                <th scope="col" className="px-2 py-2 text-center font-semibold text-slate-500">×</th>
+                {/* スマホの幅では ○△× の数の列を出さず、候補の下に数を書く（答えた人の列を多く見せるため） */}
+                <th scope="col" className="sticky left-0 z-10 bg-slate-50 px-2 py-2 text-left font-semibold text-slate-700 sm:min-w-36 sm:px-3 dark:bg-slate-800 dark:text-slate-200">候補</th>
+                <th scope="col" className="hidden px-2 py-2 text-center font-semibold text-emerald-700 sm:table-cell dark:text-emerald-300">○</th>
+                <th scope="col" className="hidden px-2 py-2 text-center font-semibold text-amber-600 sm:table-cell dark:text-amber-300">△</th>
+                <th scope="col" className="hidden px-2 py-2 text-center font-semibold text-slate-500 sm:table-cell">×</th>
                 {responses.map((r) => (
-                  <th key={r.id} scope="col" className="max-w-24 truncate px-2 py-2 text-center font-medium text-slate-700 dark:text-slate-200" title={r.name}>
-                    {r.name}
+                  <th key={r.id} scope="col" className="px-1 py-2 text-center text-xs font-medium text-slate-700 sm:px-2 sm:text-sm dark:text-slate-200" title={r.name}>
+                    <span className="mx-auto block max-w-[3.5rem] truncate sm:max-w-24">{r.name}</span>
                   </th>
                 ))}
               </tr>
@@ -111,18 +112,23 @@ export default async function ChouseiPollPage({
                 const rowBg = isDecided ? 'bg-emerald-50 dark:bg-emerald-950' : isBest ? 'bg-amber-50 dark:bg-amber-950' : 'bg-white dark:bg-slate-900'
                 return (
                   <tr key={o.id} className={`border-t border-slate-200 dark:border-slate-800 ${rowBg}`}>
-                    <th scope="row" className={`sticky left-0 z-10 px-3 py-2 text-left font-medium text-slate-900 dark:text-slate-50 ${rowBg}`}>
+                    <th scope="row" className={`sticky left-0 z-10 px-2 py-2 text-left font-medium text-slate-900 sm:px-3 dark:text-slate-50 ${rowBg}`}>
                       <span className="block whitespace-nowrap">{o.label}</span>
+                      <span className="block whitespace-nowrap text-xs font-semibold tabular-nums sm:hidden">
+                        <span className="text-emerald-700 dark:text-emerald-300">○{t[i].yes}</span>{' '}
+                        <span className="text-amber-600 dark:text-amber-300">△{t[i].maybe}</span>{' '}
+                        <span className="text-slate-500">×{t[i].no}</span>
+                      </span>
                       {isDecided && <span className="mt-0.5 inline-block rounded bg-emerald-600 px-1.5 py-0.5 text-xs font-bold whitespace-nowrap text-white">決定</span>}
                       {!isDecided && isBest && <span className="mt-0.5 inline-block rounded bg-amber-500 px-1.5 py-0.5 text-xs font-bold whitespace-nowrap text-white">集まりやすい</span>}
                     </th>
-                    <td className="px-2 py-2 text-center font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{t[i].yes}</td>
-                    <td className="px-2 py-2 text-center tabular-nums text-amber-600 dark:text-amber-300">{t[i].maybe}</td>
-                    <td className="px-2 py-2 text-center tabular-nums text-slate-500">{t[i].no}</td>
+                    <td className="hidden px-2 py-2 text-center font-bold tabular-nums text-emerald-700 sm:table-cell dark:text-emerald-300">{t[i].yes}</td>
+                    <td className="hidden px-2 py-2 text-center tabular-nums text-amber-600 sm:table-cell dark:text-amber-300">{t[i].maybe}</td>
+                    <td className="hidden px-2 py-2 text-center tabular-nums text-slate-500 sm:table-cell">{t[i].no}</td>
                     {responses.map((r) => {
                       const a = r.answers?.[o.id]
                       return (
-                        <td key={r.id} className={`px-2 py-2 text-center text-base font-bold ${isAnswer(a) ? MARK_CLASS[a] : 'text-slate-300'}`}>
+                        <td key={r.id} className={`px-1 py-2 text-center text-base font-bold sm:px-2 ${isAnswer(a) ? MARK_CLASS[a] : 'text-slate-300'}`}>
                           {isAnswer(a) ? ANSWER_MARK[a] : '－'}
                         </td>
                       )

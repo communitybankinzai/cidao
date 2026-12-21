@@ -24,6 +24,7 @@ export function OptionPicker({ onAdd }: { onAdd: (line: string) => void }) {
       </label>
       <button
         type="button"
+        data-instant="true"
         disabled={!date}
         onClick={() => {
           const l = formatOptionLabel(date, time || undefined)
