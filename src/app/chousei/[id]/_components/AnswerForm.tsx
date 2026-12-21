@@ -65,7 +65,7 @@ export function AnswerForm(props: {
   if (!mine) saved = null // 作った人に消された・まだ答えていない
 
   if (props.closed) {
-    return <p className="rounded-xl bg-slate-100 p-4 text-sm text-slate-700 dark:bg-slate-800 dark:text-slate-200">この日程調整は締め切られました。</p>
+    return <p className="rounded-xl bg-slate-100 p-4 text-base text-slate-700 dark:bg-slate-800 dark:text-slate-200">この日程調整は締め切られました。</p>
   }
   if (!hydrated) return null
   // 鍵が変わったら（答えた・消した）入力欄を作り直して、最新の答えを入れる
@@ -134,16 +134,16 @@ function AnswerFormInner({
         }}
       >
         <div className="space-y-1">
-          <label htmlFor="cs-name" className="block text-sm font-semibold text-slate-800 dark:text-slate-100">お名前（必須）</label>
+          <label htmlFor="cs-name" className="block text-base font-semibold text-slate-800 dark:text-slate-100">お名前（必須）</label>
           <input id="cs-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={CHOUSEI_LIMITS.name} required placeholder="例：中村" className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-50" />
         </div>
 
         <fieldset className="space-y-2">
-          <legend className="text-sm font-semibold text-slate-800 dark:text-slate-100">候補ごとに ○ △ × を選んでください</legend>
+          <legend className="text-base font-semibold text-slate-800 dark:text-slate-100">候補ごとに ○ △ × を選んでください</legend>
           <ul className="divide-y divide-slate-200 dark:divide-slate-800">
             {options.map((o) => (
               <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span className="text-sm font-medium text-slate-900 dark:text-slate-50">{o.label}</span>
+                <span className="text-base font-medium text-slate-900 dark:text-slate-50">{o.label}</span>
                 <span role="radiogroup" aria-label={o.label} className="flex gap-1.5">
                   {ANSWERS.map((a) => {
                     const on = answers[o.id] === a
@@ -166,16 +166,16 @@ function AnswerFormInner({
               </li>
             ))}
           </ul>
-          <p className="text-xs text-slate-500 dark:text-slate-400">○ 参加できる　△ たぶん・未定　× 参加できない</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">○ 参加できる　△ たぶん・未定　× 参加できない</p>
         </fieldset>
 
         <div className="space-y-1">
-          <label htmlFor="cs-comment" className="block text-sm font-semibold text-slate-800 dark:text-slate-100">ひとこと（任意）</label>
+          <label htmlFor="cs-comment" className="block text-base font-semibold text-slate-800 dark:text-slate-100">ひとこと（任意）</label>
           <input id="cs-comment" value={comment} onChange={(e) => setComment(e.target.value)} maxLength={CHOUSEI_LIMITS.comment} placeholder="例：午前なら大丈夫です" className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-50" />
         </div>
 
-        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
-        {done && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">{done}</p>}
+        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-base text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
+        {done && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-base text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">{done}</p>}
 
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" disabled={pending} className="min-h-12 flex-1 rounded-xl bg-[#17324F] px-4 text-base font-semibold text-white hover:opacity-90 disabled:opacity-60">
@@ -198,7 +198,7 @@ function AnswerFormInner({
                   }
                 })
               }}
-              className="min-h-11 text-sm text-red-700 underline dark:text-red-300"
+              className="min-h-11 text-base text-red-700 underline dark:text-red-300"
             >
               自分の答えを消す
             </button>

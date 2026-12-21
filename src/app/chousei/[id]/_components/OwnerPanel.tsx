@@ -7,8 +7,8 @@ import { OptionPicker } from '../../new/_components/NewPollForm'
 import { addOptions, deletePoll, deleteResponse, removeOption, setClosed, setDecided, updatePollText } from '../../actions'
 
 const field = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-50'
-const btn = 'min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'
-const h3 = 'text-sm font-semibold text-slate-800 dark:text-slate-100'
+const btn = 'min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-base font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'
+const h3 = 'text-base font-semibold text-slate-800 dark:text-slate-100'
 
 /** 作った人だけに出す操作（決める・締め切る・候補を足す／消す・題を直す・回答を消す・調整を消す） */
 export function OwnerPanel({
@@ -59,8 +59,8 @@ export function OwnerPanel({
       <summary className="flex min-h-11 cursor-pointer items-center text-base font-bold text-slate-900 dark:text-slate-50">作った人の操作（あなただけに見えています）</summary>
 
       <div className="mt-3 space-y-6">
-        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
-        {msg && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">{msg}</p>}
+        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-base text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
+        {msg && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-base text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">{msg}</p>}
 
         <div className="space-y-2">
           <h3 className={h3}>日にちを決める</h3>
@@ -102,11 +102,11 @@ export function OwnerPanel({
           <h3 className={h3}>候補を消す</h3>
           <ul className="space-y-1">
             {options.map((o) => (
-              <li key={o.id} className="flex items-center justify-between gap-2 text-sm">
+              <li key={o.id} className="flex items-center justify-between gap-2 text-base">
                 <span className="text-slate-800 dark:text-slate-100">{o.label}</span>
                 <button
                   type="button"
-                  className="min-h-10 px-2 text-sm text-red-700 underline disabled:opacity-50 dark:text-red-300"
+                  className="min-h-10 px-2 text-base text-red-700 underline disabled:opacity-50 dark:text-red-300"
                   disabled={pending || options.length <= 1}
                   onClick={() => window.confirm(`「${o.label}」を消します。この候補への答えも見えなくなります。よろしいですか？`) && run(() => removeOption({ pollId, optionId: o.id }), '候補を消しました。')}
                 >
@@ -131,11 +131,11 @@ export function OwnerPanel({
             <h3 className={h3}>回答を消す（いたずら・重複の片付け）</h3>
             <ul className="space-y-1">
               {responses.map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-2 text-sm">
+                <li key={r.id} className="flex items-center justify-between gap-2 text-base">
                   <span className="text-slate-800 dark:text-slate-100">{r.name}</span>
                   <button
                     type="button"
-                    className="min-h-10 px-2 text-sm text-red-700 underline disabled:opacity-50 dark:text-red-300"
+                    className="min-h-10 px-2 text-base text-red-700 underline disabled:opacity-50 dark:text-red-300"
                     disabled={pending}
                     onClick={() => window.confirm(`${r.name}さんの答えを消します。よろしいですか？`) && run(() => deleteResponse({ pollId, responseId: r.id }), '答えを消しました。')}
                   >
@@ -149,11 +149,11 @@ export function OwnerPanel({
 
         <div className="space-y-2 border-t border-slate-300 pt-4 dark:border-slate-700">
           <h3 className={h3}>この日程調整を消す</h3>
-          <p className="text-xs text-slate-600 dark:text-slate-400">候補もみんなの答えも消え、元に戻せません。</p>
+          <p className="text-sm text-slate-600 dark:text-slate-400">候補もみんなの答えも消え、元に戻せません。</p>
           <button
             type="button"
             disabled={pending}
-            className="min-h-11 rounded-lg bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+            className="min-h-11 rounded-lg bg-red-700 px-4 text-base font-semibold text-white hover:bg-red-800 disabled:opacity-50"
             onClick={() => {
               if (!window.confirm('この日程調整を消します。元に戻せません。よろしいですか？')) return
               setError(null)
