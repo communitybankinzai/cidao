@@ -121,6 +121,20 @@ export default function HelpPage() {
         </li>
         <li>
           <Link
+            href="/help/chousei"
+            className="flex h-full min-h-24 flex-col gap-1 rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-sky-400 hover:shadow dark:border-slate-800 dark:bg-slate-900 dark:hover:border-sky-500"
+          >
+            <span className="flex items-center gap-2">
+              <span aria-hidden className="text-2xl leading-none">🗓️</span>
+              <span className="text-base font-semibold text-slate-900 dark:text-slate-100">日程調整（試作）の使い方</span>
+            </span>
+            <span className="text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+              候補の日時を並べてリンクを送り、みんなの ○△× を集めて日にちを決める方法です。答える人はログイン不要（動画つき）。
+            </span>
+          </Link>
+        </li>
+        <li>
+          <Link
             href="/help/auto-listing"
             className="flex h-full min-h-24 flex-col gap-1 rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-sky-400 hover:shadow dark:border-slate-800 dark:bg-slate-900 dark:hover:border-sky-500"
           >
