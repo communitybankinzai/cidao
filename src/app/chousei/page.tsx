@@ -58,7 +58,7 @@ export default async function ChouseiTopPage() {
       {!user && <p className="text-center text-xs text-slate-500 dark:text-slate-400">作るときだけ CiDAO へのログインが必要です（答える人は不要）。</p>}
 
       <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm leading-relaxed text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
-        この道具は<b>試作</b>です。使う人が少なければ、公開を終えます。続けるかどうかは、提案への投票で決めます（12月31日まで）。
+        この道具は<b>試作</b>です。使う人が少なければ、公開を終えます。続けるかどうかは、提案への投票で決めます（2027年3月31日まで）。
         <Link href={PROPOSAL_URL} prefetch={false} className="ml-1 font-semibold underline">
           提案を見る・投票する
         </Link>
