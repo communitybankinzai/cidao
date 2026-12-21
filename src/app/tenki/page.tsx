@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 import { CloudSun } from 'lucide-react'
 import { CbiBand } from '@/components/CbiBand'
 import { TenkiDetail, TenkiNow } from './_components/TenkiView'
+import { TenkiRainNotify } from './_components/TenkiRainNotify'
 
 // 印西のてんき（2026-12-06・事業主決定）。ホームの「あったらいいな」の「てんき」から開く。
 // 天気は Open-Meteo を端末から直接読む（CiDAO のサーバーは使わない）。警報・避難の情報は扱わない（防災マップと気象庁へ案内する）。
@@ -29,6 +30,9 @@ export default function TenkiPage() {
         <TenkiNow />
       </CbiBand>
 
+      {/* 雨の前のお知らせのオン・オフ（2026-12-21 事業主決定A：天気のページでその場で切り替える） */}
+      <TenkiRainNotify />
+
       <TenkiDetail />
 
       <div className="space-y-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
@@ -51,7 +55,7 @@ export default function TenkiPage() {
           ）。予報は計算による目安です。
         </p>
         <p>
-          マイページの「雨が降りだす前に受け取る」のお知らせは、
+          「雨の前のお知らせ」は、
           <a href="https://www.jma.go.jp/bosai/nowc/" target="_blank" rel="noopener noreferrer" className="underline">
             気象庁ホームページ（高解像度降水ナウキャスト）
           </a>

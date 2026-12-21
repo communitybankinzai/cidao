@@ -346,3 +346,24 @@ export async function saveGomiPrefs(input: { town: string; notify: boolean; floo
   if (flood !== undefined) return { ok: true, message: flood ? `保存しました。${town}の近くの冠水道路をお知らせします` : '保存しました' }
   return { ok: true, message: notify ? `保存しました。前の日の18時に${town}のごみの日をお知らせします` : '保存しました' }
 }
+
+/**
+ * 雨の前のお知らせ（member_residence.rain_notify）だけを切り替える（天気のページのスイッチ・2026-12-21 事業主決定A「その場で切替」）。
+ * - 町名・ごみの日などほかの設定は触らない（画面が古い町名を持っていても書き換えないように、町名はサーバーで読む）
+ * - 町名が無いときはオンにできない（マイページで町名を選んでもらう）
+ */
+export async function saveRainNotify(rain: boolean): Promise<{ ok: boolean; message: string; rain?: boolean }> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { ok: false, message: 'ログインしてください' }
+
+  const { data: row, error: readError } = await supabase.from('member_residence').select('town').eq('member_id', user.id).maybeSingle()
+  if (readError) return { ok: false, message: `読み込めませんでした：${readError.message}` }
+  const town = isGomiTown(row?.town) ? row.town : ''
+  if (rain && !town) return { ok: false, message: 'マイページで町名を選ぶと受け取れます' }
+
+  const { error } = await supabase.from('member_residence').update({ rain_notify: rain && town !== '' }).eq('member_id', user.id)
+  if (error) return { ok: false, message: `保存できませんでした：${error.message}` }
+  revalidatePath('/me')
+  return { ok: true, rain: rain && town !== '', message: rain ? `オンにしました。${town}に雨が降りだしそうなときにお知らせします` : 'オフにしました' }
+}
