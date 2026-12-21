@@ -19,6 +19,9 @@ import { classifyScanError, type ScanFailReason } from '@/lib/event-scan'
 import { extractPage, flyerUrlAt, type PageImage } from '@/lib/event-url-page'
 import { PROPOSAL_CATEGORIES } from '@/lib/categories'
 
+// AI の書き出しが長い催しでも途中で打ち切られないように
+export const maxDuration = 300
+
 const MAX_HTML_BYTES = 3 * 1024 * 1024
 const MAX_TEXT_CHARS = 60_000
 const FETCH_TIMEOUT_MS = 15_000
@@ -94,7 +97,8 @@ async function extractEventsFromText(apiKey: string, pageText: string, sourceUrl
   try {
     response = await client.messages.create({
       model: 'claude-opus-4-7',
-      max_tokens: 4096,
+      // 開催日・回の多い催し（例：17日×3回）は 4096 では JSON が途中で切れる（2026-12-21 そらみずく）
+      max_tokens: 16000,
       output_config: {
         format: {
           type: 'json_schema',
@@ -214,6 +218,11 @@ async function extractEventsFromText(apiKey: string, pageText: string, sourceUrl
 
   if (response.stop_reason === 'refusal') {
     console.error('[events/scan-url] AI extraction refused by model')
+    return { ok: false, reason: 'parse' }
+  }
+
+  if (response.stop_reason === 'max_tokens') {
+    console.error('[events/scan-url] AI output hit max_tokens:', response.usage.output_tokens)
     return { ok: false, reason: 'parse' }
   }
 
