@@ -680,12 +680,15 @@ export function BusMap() {
     if (focusSegs) {
       // さがした乗り方を見ているとき：実際に通る道だけ（ほかの路線は描かない）。乗る区間は太く、バス停は通る所だけ
       for (const w of focusSegs.walks) {
-        m.lines.push(m.L.polyline(w, { color: '#b45309', weight: 5, opacity: 0.95, interactive: false, dashArray: '2 8' }).addTo(m.map))
+        // 点線は白いふちの上に描く（地図の上で見やすく）
+        m.lines.push(m.L.polyline(w, { color: '#ffffff', weight: 11, opacity: 0.9, interactive: false }).addTo(m.map))
+        m.lines.push(m.L.polyline(w, { color: '#b45309', weight: 7, opacity: 1, interactive: false, dashArray: '4 8' }).addTo(m.map))
         w.forEach((p) => bounds.push(p))
       }
       for (const l of focusSegs.legs) {
         if (!l.approach.length) continue
-        m.lines.push(m.L.polyline(l.approach, { color: colorOf.get(l.route) ?? '#2563eb', weight: 4, opacity: 0.9, interactive: false, dashArray: '4 8' }).addTo(m.map))
+        m.lines.push(m.L.polyline(l.approach, { color: '#ffffff', weight: 11, opacity: 0.9, interactive: false }).addTo(m.map))
+        m.lines.push(m.L.polyline(l.approach, { color: colorOf.get(l.route) ?? '#2563eb', weight: 7, opacity: 1, interactive: false, dashArray: '12 9' }).addTo(m.map))
         // 地図の範囲は、乗る区間を主に合わせる（来るまでの道は、バスが見える程度に入れる）
         l.approach.forEach((p) => bounds.push(p))
       }
