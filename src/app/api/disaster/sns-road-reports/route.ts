@@ -11,7 +11,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import {
-  coreLocationName, inArea, loadLearnedPlaces, locateRoadReport, locateSection, MOVED_BASIS, path464, processSnsRoadCandidates,
+  coreLocationName, inArea, ROAD_CAUSES, loadLearnedPlaces, locateRoadReport, locateSection, MOVED_BASIS, path464, processSnsRoadCandidates,
   SNS_FEEDBACK_TABLE, SNS_PLACES_TABLE, SNS_ROAD_EVENT_START, SNS_ROAD_TABLE, toPublicReport, UNLOCATED_BASIS,
 } from '@/lib/disaster-sns-road-ai'
 
@@ -67,9 +67,12 @@ export async function GET(request: Request) {
   if (wantAll && !isModerator(request)) return json(request, { error: 'forbidden' }, 403)
 
   let query = supabase.from(SNS_ROAD_TABLE)
-    .select('id, kind, latitude, longitude, location_name, location_basis, observed_at, posted_at, permalink, platform, confidence, summary, quote, hidden, image_note, embed_url, path, section_label')
+    .select('id, kind, cause, latitude, longitude, location_name, location_basis, observed_at, posted_at, permalink, platform, confidence, summary, quote, hidden, image_note, embed_url, path, section_label')
     .gte('posted_at', SNS_ROAD_EVENT_START).order('posted_at', { ascending: false }).limit(500)
   if (!wantAll) query = query.eq('hidden', false).eq('confidence', 'high')
+  // ?cause=ice のように理由で絞る（2026-12-22 凍結の情報だけを別の画面で使えるように）。知らない値は無視する
+  const cause = url.searchParams.get('cause') ?? ''
+  if (cause && (ROAD_CAUSES as string[]).includes(cause)) query = query.eq('cause', cause)
   const { data, error } = await query
   if (error) return json(request, { error: 'read_failed' }, 500)
 

@@ -44,3 +44,19 @@ describe('公開用の形', () => {
     expect(toPublicReport({ ...row, cause: undefined }).cause).toBe('')
   })
 })
+
+// 2026-12-22 雪の日：路面の凍結を理由 ice として扱う
+describe('路面の凍結', () => {
+  it('凍結・スリップの書き込みを AI に渡す', () => {
+    expect(looksLikeRoadPost('栄橋の上はかなり凍ってます')).toBe(true)
+    expect(looksLikeRoadPost('464鎌ヶ谷方面スリップ事故多発')).toBe(true)
+    expect(looksLikeRoadPost('吉高交差点手前の右斜線も凍結なし')).toBe(true)
+  })
+  it('雪の話だけでは AI に渡さない', () => {
+    expect(looksLikeRoadPost('雪だるまを作りました')).toBe(false)
+  })
+  it('理由 ice を公開用の形でそのまま返す', () => {
+    const row = { id: 'y', kind: 'caution', cause: 'ice', latitude: 35.8, longitude: 140.2, posted_at: '2026-12-22T00:00:00Z', confidence: 'high', platform: 'line_openchat', permalink: '' }
+    expect(toPublicReport(row)).toMatchObject({ cause: 'ice', platform: 'line_openchat', sourceUrl: '' })
+  })
+})
