@@ -353,6 +353,10 @@ export function BusMap() {
   // ［さがす］を押したときの条件。押すまでは結果を出さない（入れ直したら消す）
   const [query, setQuery] = useState<{ from: string; to: string; depart: number; day: 'today' | 'tomorrow'; byNow: boolean } | null>(null)
   const resultEl = useRef<HTMLDivElement>(null)
+  // 地図で見ている乗り方（さがした案の1つ）。さがし直したら（query が変わったら）使わない
+  const [focus, setFocus] = useState<{ plan: Journey; q: NonNullable<typeof query> } | null>(null)
+  const focusOn = focus && focus.q === query ? focus : null
+  const focusEl = useRef<HTMLDivElement>(null)
   // 地図・そのほか（初めは閉じておく。お年寄りが迷わないよう、画面の初めは「さがす」と「時刻表」だけ）
   const [mapOpen, setMapOpen] = useState(false)
   const [stopYomi, setStopYomi] = useState<Record<string, string[]>>({})
@@ -457,6 +461,49 @@ export function BusMap() {
   }, [net])
   const routeById = useMemo(() => new Map(net?.routes.map((r) => [r.id, r]) ?? []), [net])
   const stopById = useMemo(() => new Map(net?.stops.map((s) => [s.id, s]) ?? []), [net])
+  const tripById = useMemo(() => new Map(net?.trips.map((t) => [t.id, t]) ?? []), [net])
+
+  // 地図で見ている乗り方の、乗る区間の線・通るバス停・歩く所（乗る便そのものの線を、乗る所から降りる所まで切り出す）
+  const focusSegs = useMemo(() => {
+    if (!net || !focusOn) return null
+    const legs: { route: string; trip: Trip; pts: LatLon[]; dashed: boolean }[] = []
+    const stopIds = new Set<string>()
+    const keyStops = new Set<string>() // 乗る・降りる・乗り換えるバス停
+    const walks: LatLon[][] = []
+    const { plan } = focusOn
+    plan.legs.forEach((l, li) => {
+      const trip = tripById.get(l.tripId)
+      if (!trip) return
+      const b = trip.st.findIndex((s) => s[0] === l.fromStop && s[2] === l.depSec)
+      const a = b < 0 ? -1 : trip.st.findIndex((s, i) => i > b && s[0] === l.toStop)
+      if (b < 0 || a < 0) return
+      const part = trip.st.slice(b, a + 1)
+      part.forEach((s) => stopIds.add(s[0]))
+      keyStops.add(l.fromStop)
+      keyStops.add(l.toStop)
+      const shape = trip.shape ? net.shapes[trip.shape] : undefined
+      const d0 = part[0][3]
+      const d1 = part[part.length - 1][3]
+      let pts: LatLon[]
+      let dashed = false
+      if (shape && d0 != null && d1 != null && d1 > d0) {
+        pts = [pointOnShape(shape, d0), ...shape.filter((p) => p[2] > d0 && p[2] < d1).map((p) => [p[0], p[1]] as LatLon), pointOnShape(shape, d1)]
+      } else {
+        pts = part.map((s) => stopById.get(s[0])).filter((s): s is Stop => !!s).map((s) => [s.lat, s.lon] as LatLon)
+        dashed = true
+      }
+      if (pts.length >= 2) legs.push({ route: trip.route, trip, pts, dashed })
+      const w = plan.walks[li]
+      if (w) {
+        const f = stopById.get(w.fromStop)
+        const t = stopById.get(w.toStop)
+        if (f && t) walks.push([[f.lat, f.lon], [t.lat, t.lon]])
+        keyStops.add(w.toStop)
+        stopIds.add(w.toStop)
+      }
+    })
+    return { legs, stopIds, keyStops, walks }
+  }, [net, focusOn, tripById, stopById])
 
   // 路線を会社ごとに並べる
   const groups = useMemo(() => {
@@ -555,6 +602,38 @@ export function BusMap() {
     m.stops.clear()
     const bounds: LatLon[] = []
     const drawn = new Set<string>()
+    if (focusSegs) {
+      // さがした乗り方を見ているとき：ほかの路線は薄く、乗る区間だけ太く。バス停は通る所だけ
+      for (const t of net.trips) {
+        const key = t.shape || `${t.route}|${t.st.map((s) => s[0]).join('>')}`
+        if (drawn.has(key)) continue
+        drawn.add(key)
+        const pts: LatLon[] = t.shape
+          ? net.shapes[t.shape].map((p) => [p[0], p[1]] as LatLon)
+          : t.st.map((s) => stopById.get(s[0])).filter((s): s is Stop => !!s).map((s) => [s.lat, s.lon] as LatLon)
+        if (pts.length >= 2) m.lines.push(m.L.polyline(pts, { color: '#94a3b8', weight: 3, opacity: 0.35, interactive: false }).addTo(m.map))
+      }
+      for (const w of focusSegs.walks) {
+        m.lines.push(m.L.polyline(w, { color: '#b45309', weight: 5, opacity: 0.95, interactive: false, dashArray: '2 8' }).addTo(m.map))
+        w.forEach((p) => bounds.push(p))
+      }
+      for (const l of focusSegs.legs) {
+        m.lines.push(m.L.polyline(l.pts, { color: '#0f172a', weight: 12, opacity: 0.45, interactive: false }).addTo(m.map))
+        m.lines.push(m.L.polyline(l.pts, { color: colorOf.get(l.route) ?? '#2563eb', weight: 8, opacity: 1, interactive: false, dashArray: l.dashed ? '8 6' : undefined }).addTo(m.map))
+        l.pts.forEach((p) => bounds.push(p))
+      }
+      for (const s of net.stops) {
+        if (!focusSegs.stopIds.has(s.id)) continue
+        const big = focusSegs.keyStops.has(s.id)
+        const mk = m.L.circleMarker([s.lat, s.lon], { radius: big ? 9 : 5, color: '#0f172a', weight: big ? 3 : 1.5, fillColor: big ? '#fde047' : '#ffffff', fillOpacity: 1 }).addTo(m.map)
+        m.stops.set(s.id, mk)
+      }
+      if (bounds.length) {
+        fitRef.current = { bounds, touched: false }
+        if (mapEl.current && mapEl.current.clientWidth > 0) m.map.fitBounds(bounds, { padding: [32, 32], animate: false })
+      }
+      return
+    }
     for (const t of net.trips) {
       if (selRoutes && !selRoutes.has(t.route)) continue
       const key = t.shape || `${t.route}|${t.st.map((s) => s[0]).join('>')}`
@@ -580,7 +659,7 @@ export function BusMap() {
       // 地図を閉じている間は大きさが0なので合わせない（開いたときに ResizeObserver が合わせる）
       if (mapEl.current && mapEl.current.clientWidth > 0) m.map.fitBounds(bounds, { padding: [24, 24], animate: false })
     }
-  }, [ready, net, selRoutes, visibleStops, colorOf, stopById, routeById])
+  }, [ready, net, selRoutes, visibleStops, colorOf, stopById, routeById, focusSegs])
 
   // 分析のデータは、色分けかスーパーを初めて出すときに読む
   useEffect(() => {
@@ -779,22 +858,25 @@ export function BusMap() {
       const mk = m.stops.get(s.id)
       if (!mk) continue
       const on = s.name === stopName
-      mk.setStyle({ radius: on ? 10 : 5, fillColor: on ? '#facc15' : '#ffffff', weight: on ? 3 : 1.5 })
-      if (on) mk.bringToFront()
+      const key = !!focusSegs?.keyStops.has(s.id) // さがした乗り方の、乗る・降りる・乗り換えるバス停
+      mk.setStyle({ radius: on ? 10 : key ? 9 : 5, fillColor: on ? '#facc15' : key ? '#fde047' : '#ffffff', weight: on || key ? 3 : 1.5 })
+      if (on || key) mk.bringToFront()
     }
-  }, [stopName, net, routeId, ready])
+  }, [stopName, net, routeId, ready, focusSegs])
 
   // バスの印を動かす（毎秒）
   const buses = useMemo(() => {
     if (!net || !clock) return []
     const out: BusPos[] = []
+    // さがした乗り方を見ているときは、その案で乗る便だけ（あすの案なら、いまは出さない）
+    const only = focusOn ? new Set(focusOn.q.day === 'today' ? focusOn.plan.legs.map((l) => l.tripId) : []) : null
     for (const t of todayTrips) {
-      if (selRoutes && !selRoutes.has(t.route)) continue
+      if (only ? !only.has(t.id) : selRoutes && !selRoutes.has(t.route)) continue
       const p = tripPosition(t, clock.sec, stopById, net.shapes)
       if (p) out.push(p)
     }
     return out
-  }, [net, clock, todayTrips, selRoutes, stopById])
+  }, [net, clock, todayTrips, selRoutes, stopById, focusOn])
 
   useEffect(() => {
     const m = ref.current
@@ -828,6 +910,7 @@ export function BusMap() {
   // 立体表示に渡すもの（路線の線・バス停・バス）
   const lines3d = useMemo<Bus3DLine[]>(() => {
     if (!net) return []
+    if (focusSegs) return focusSegs.legs.map((l) => ({ route: l.route, color: colorOf.get(l.route) ?? '#2563eb', pts: l.pts }))
     const out: Bus3DLine[] = []
     const drawn = new Set<string>()
     for (const t of net.trips) {
@@ -841,11 +924,12 @@ export function BusMap() {
       if (pts.length >= 2) out.push({ route: t.route, color: colorOf.get(t.route) ?? '#2563eb', pts })
     }
     return out
-  }, [net, selRoutes, stopById, colorOf])
+  }, [net, selRoutes, stopById, colorOf, focusSegs])
   const stops3d = useMemo(() => {
     if (!net) return []
+    if (focusSegs) return net.stops.filter((x) => focusSegs.stopIds.has(x.id))
     return net.stops.filter((x) => !visibleStops || visibleStops.has(x.id))
-  }, [net, visibleStops])
+  }, [net, visibleStops, focusSegs])
   const buses3d = useMemo<Bus3DBus[]>(
     () => buses.map((b) => ({ id: b.trip.id, color: colorOf.get(b.trip.route) ?? '#2563eb', lat: b.pos[0], lon: b.pos[1], label: dest(b.trip.headsign) })),
     [buses, colorOf],
@@ -963,6 +1047,29 @@ export function BusMap() {
       },
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
     )
+  }
+  // 路線を選んだら、さがした乗り方の表示はやめる
+  function chooseRoute(id: string) {
+    setFocus(null)
+    setRouteId(id)
+  }
+  // さがした案の1つを地図で見る
+  function showPlanOnMap(plan: Journey) {
+    if (!query) return
+    setFocus({ plan, q: query })
+    setMapOpen(true)
+    window.setTimeout(() => focusEl.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120)
+  }
+  // 乗る便が、いまどこにいるか（地図の上の説明に出す）
+  function legState(tripId: string): string {
+    if (!focusOn || focusOn.q.day !== 'today') return 'あすの便です。いまは地図にバスの印は出ません。'
+    const t = tripById.get(tripId)
+    if (!t || !clock) return ''
+    const start = t.st[0][2]
+    const end = t.st[t.st.length - 1][1]
+    if (clock.sec < start) return `まだ始発を出ていません（始発の ${stopById.get(t.st[0][0])?.name ?? ''} を ${hm(start)} に出る予定）。`
+    if (clock.sec > end) return 'この便は、もう終点に着きました。'
+    return '🚌 いま走っています（地図の印）。'
   }
   function showAllRoutes() {
     const m = ref.current
@@ -1186,6 +1293,15 @@ export function BusMap() {
                           )
                         })}
                       </ul>
+                      <button
+                        type="button"
+                        data-instant="true"
+                        data-testid="plan-on-map"
+                        onClick={() => showPlanOnMap(j)}
+                        className="mt-3 min-h-12 w-full rounded-lg border-2 border-sky-700 bg-white px-3 text-lg font-bold text-sky-800 active:bg-sky-50 dark:border-sky-500 dark:bg-slate-900 dark:text-sky-200"
+                      >
+                        🗺 この乗り方を地図で見る
+                      </button>
                     </li>
                   ))}
                 </ol>
@@ -1331,6 +1447,33 @@ export function BusMap() {
               🚚 移動販売
             </button>
           </div>
+          {focusOn ? (
+            <div ref={focusEl} className="scroll-mt-20 space-y-2 rounded-lg border-2 border-sky-600 bg-sky-50 p-3 dark:border-sky-500 dark:bg-sky-950" data-testid="focus-banner">
+              <p className="text-lg font-bold text-sky-950 dark:text-sky-50">
+                🧭 さがした乗り方：{hm(focusOn.plan.depSec)} 発 → {hm(focusOn.plan.arrSec)} 着（{focusOn.q.from} → {focusOn.q.to}）
+              </p>
+              <p className="text-base text-slate-700 dark:text-slate-200">太い線が乗る区間、黄色い丸が乗る・降りる・乗り換えるバス停です。バスの印は、この乗り方で乗る便だけを出しています。</p>
+              <ul className="space-y-1">
+                {focusOn.plan.legs.map((l, i) => (
+                  <li key={l.tripId + i} className="text-base text-slate-800 dark:text-slate-100">
+                    <b>
+                      {focusOn.plan.legs.length > 1 ? `${i + 1}本目 ` : ''}
+                      {hm(l.depSec)} {stopById.get(l.fromStop)?.name} 発
+                    </b>
+                    ：{legState(l.tripId)}
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                data-instant="true"
+                onClick={() => setFocus(null)}
+                className="min-h-12 w-full rounded-lg border-2 border-slate-400 bg-white px-3 text-base font-bold text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+              >
+                やめて、すべての路線を見る
+              </button>
+            </div>
+          ) : null}
           {geoMsg ? <p className="rounded bg-amber-50 px-2 py-1 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">{geoMsg}</p> : null}
           {pickFor ? (
             <div ref={pickBannerEl} className="scroll-mt-20 flex flex-wrap items-center gap-2 rounded-lg border-2 border-sky-600 bg-sky-50 p-3 dark:border-sky-500 dark:bg-sky-950" data-testid="pick-banner">
@@ -1479,7 +1622,7 @@ export function BusMap() {
           <section aria-label="路線をえらぶ" className="space-y-1">
             <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">路線をえらぶ（バス会社ごと。会社名を押すと、その会社の路線だけを出します）</div>
             <div className="pb-1">
-              <button type="button" className={chip(routeId === 'all')} onClick={() => setRouteId('all')}>
+              <button type="button" className={chip(routeId === 'all')} onClick={() => chooseRoute('all')}>
                 すべての路線
               </button>
             </div>
@@ -1491,7 +1634,7 @@ export function BusMap() {
                   <button
                     type="button"
                     aria-pressed={on}
-                    onClick={() => setRouteId(on ? 'all' : key)}
+                    onClick={() => chooseRoute(on ? 'all' : key)}
                     className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm font-semibold ${on ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-700 dark:text-slate-200'}`}
                   >
                     <span aria-hidden>🏢</span>
@@ -1509,7 +1652,7 @@ export function BusMap() {
                   ) : null}
                   <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-2">
                     {g.routes.map((r) => (
-                      <button key={r.id} type="button" className={`${chip(routeId === r.id)} shrink-0 whitespace-nowrap`} onClick={() => setRouteId(r.id)}>
+                      <button key={r.id} type="button" className={`${chip(routeId === r.id)} shrink-0 whitespace-nowrap`} onClick={() => chooseRoute(r.id)}>
                         <span aria-hidden className="mr-2 inline-block h-3 w-3 rounded-full align-middle" style={{ background: colorOf.get(r.id) }} />
                         {r.name.replace(/^ふれあいバス /, '')}
                       </button>
