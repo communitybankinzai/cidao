@@ -6,7 +6,7 @@
 // 地図は病院マップ（HospitalMap）と同じ Leaflet（CDN）＋国土地理院の標準地図。
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Bus3D, type Bus3DBus, type Bus3DLine } from './Bus3D'
-import { MAX_TRANSFERS, WALK_MAX_M, buildNeighbors, searchJourneyOptions, type Journey } from './journey'
+import { ACCESS_MAX_M, MAX_TRANSFERS, WALK_MAX_M, buildAccess, buildNeighbors, searchJourneyOptions, type Journey } from './journey'
 
 const LEAFLET_JS = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js'
 const LEAFLET_CSS = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'
@@ -502,6 +502,17 @@ export function BusMap() {
         stopIds.add(w.toStop)
       }
     })
+    // 選んだバス停（時刻が無い）から、乗るバス停まで歩く所・降りてから歩く所
+    for (const w of [plan.startWalk, plan.endWalk]) {
+      if (!w) continue
+      const f = stopById.get(w.fromStop)
+      const t = stopById.get(w.toStop)
+      if (f && t) walks.push([[f.lat, f.lon], [t.lat, t.lon]])
+      for (const id of [w.fromStop, w.toStop]) {
+        keyStops.add(id)
+        stopIds.add(id)
+      }
+    }
     return { legs, stopIds, keyStops, walks }
   }, [net, focusOn, tripById, stopById])
 
@@ -977,16 +988,20 @@ export function BusMap() {
     const ids = (name: string) => net.stops.filter((s) => s.name === name).map((s) => s.id)
     const from = ids(query.from)
     const to = ids(query.to)
-    const plans = searchJourneyOptions(query.day === 'tomorrow' ? tomorrowTrips : todayTrips, neighbors, from, to, query.depart, 3)
-    if (plans.length) return { plans, why: null, names: [] }
-    // 見つからなかった理由を1つだけ出す
+    // 時刻を載せていないバス停（京成バスだけのバス停など）は、歩いて行ける時刻のあるバス停から乗る・降りる
     const names = [query.from, query.to].filter((n) => !net.stops.some((s) => s.name === n && timedStopIds.has(s.id)))
-    if (names.length) return { plans, why: 'noTimes', names }
+    const usable = (id: string) => timedStopIds.has(id)
+    const fromAcc = names.includes(query.from) ? buildAccess(net.stops, from, usable) : undefined
+    const toAcc = names.includes(query.to) ? buildAccess(net.stops, to, usable) : undefined
+    const plans = searchJourneyOptions(query.day === 'tomorrow' ? tomorrowTrips : todayTrips, neighbors, from, to, query.depart, 3, fromAcc, toAcc)
+    if (plans.length) return { plans, why: null, names }
+    // 見つからなかった理由を1つだけ出す
+    if ((fromAcc && !fromAcc.size) || (toAcc && !toAcc.size)) return { plans, why: 'noTimes', names }
     if (query.day === 'today') {
-      if (searchJourneyOptions(todayTrips, neighbors, from, to, 0, 1).length) return { plans, why: 'ended', names: [] }
-      if (searchJourneyOptions(tomorrowTrips, neighbors, from, to, 0, 1).length) return { plans, why: 'notToday', names: [] }
+      if (searchJourneyOptions(todayTrips, neighbors, from, to, 0, 1, fromAcc, toAcc).length) return { plans, why: 'ended', names }
+      if (searchJourneyOptions(tomorrowTrips, neighbors, from, to, 0, 1, fromAcc, toAcc).length) return { plans, why: 'notToday', names }
     }
-    return { plans, why: 'none', names: [] }
+    return { plans, why: 'none', names }
   }, [net, query, todayTrips, tomorrowTrips, neighbors, timedStopIds])
   function startSearch(day: 'today' | 'tomorrow') {
     if (!fromName || !toName || fromName === toName) return
@@ -1234,7 +1249,7 @@ export function BusMap() {
                 <div className="space-y-3 rounded-lg border-2 border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950" data-testid="bus-why">
                   <p className="text-lg font-bold leading-relaxed text-amber-950 dark:text-amber-50">
                     {result.why === 'noTimes'
-                      ? `「${result.names.join('」と「')}」は京成バスのバス停です。京成バスの時刻は、この地図には載せていません（会社のご協力が得られなかったため）。`
+                      ? `「${result.names.join('」と「')}」は京成バスのバス停です。京成バスの時刻は、この地図には載せていません（会社のご協力が得られなかったため）。近く（${ACCESS_MAX_M}m以内）にも、時刻を載せているバス停がありません。`
                       : result.why === 'ended'
                         ? query.byNow
                           ? 'きょうのバスは、もう終わりました。'
@@ -1255,18 +1270,34 @@ export function BusMap() {
                   ) : null}
                 </div>
               ) : (
+                <>
+                {result.names.length ? (
+                  <div className="space-y-2 rounded-lg border-2 border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950" data-testid="bus-access-note">
+                    <p className="text-base font-semibold leading-relaxed text-amber-950 dark:text-amber-50">
+                      「{result.names.join('」と「')}」は京成バスのバス停で、時刻を載せていません（会社のご協力が得られなかったため）。近くの、時刻のあるバス停まで歩く乗り方を出しています。
+                    </p>
+                    <a href={KEISEI_TIMETABLE_URL} target="_blank" rel="noopener noreferrer" className="block text-base font-bold text-amber-950 underline dark:text-amber-50">
+                      京成バスで行ける場合もあります（京成バスの時刻表・別のサイト）
+                    </a>
+                  </div>
+                ) : null}
                 <ol className="space-y-3" data-testid="bus-plans">
                   {result.plans.map((j, idx) => (
                     <li key={j.legs.map((l) => l.tripId + l.fromStop).join('|')} className="rounded-lg border-2 border-slate-200 p-3 dark:border-slate-700">
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <span className="text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
                           {idx === 0 ? '⭐ ' : ''}
-                          {hm(j.depSec)} 発 → {hm(j.arrSec)} 着
+                          {hm(j.leaveSec)} 発 → {hm(j.reachSec)} 着
                         </span>
                         <span className="text-sm font-semibold text-sky-700 dark:text-sky-300">
-                          {Math.round((j.arrSec - j.depSec) / 60)}分・{j.transfers === 0 ? '乗り換えなし' : `乗り換え${j.transfers}回`}
+                          {Math.round((j.reachSec - j.leaveSec) / 60)}分・{j.transfers === 0 ? '乗り換えなし' : `乗り換え${j.transfers}回`}
                         </span>
                       </div>
+                      {j.startWalk ? (
+                        <div className="mt-2 rounded bg-amber-50 px-2 py-1 text-base font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                          🚶 <b className="tabular-nums">{hm(j.leaveSec)}</b> {stopById.get(j.startWalk.fromStop)?.name} から {stopById.get(j.startWalk.toStop)?.name} まで歩いて約{Math.max(1, j.startWalk.minutes)}分（約{j.startWalk.meters}m）
+                        </div>
+                      ) : null}
                       <ul className="mt-2 space-y-2">
                         {j.legs.map((l, i) => {
                           const r = routeById.get(l.route)
@@ -1293,6 +1324,11 @@ export function BusMap() {
                           )
                         })}
                       </ul>
+                      {j.endWalk ? (
+                        <div className="mt-2 rounded bg-amber-50 px-2 py-1 text-base font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                          🚶 {stopById.get(j.endWalk.fromStop)?.name} から {stopById.get(j.endWalk.toStop)?.name} まで歩いて約{Math.max(1, j.endWalk.minutes)}分（約{j.endWalk.meters}m）・<b className="tabular-nums">{hm(j.reachSec)}</b> 着
+                        </div>
+                      ) : null}
                       <button
                         type="button"
                         data-instant="true"
@@ -1305,6 +1341,7 @@ export function BusMap() {
                     </li>
                   ))}
                 </ol>
+                </>
               )}
             </>
           ) : null}
@@ -1450,7 +1487,7 @@ export function BusMap() {
           {focusOn ? (
             <div ref={focusEl} className="scroll-mt-20 space-y-2 rounded-lg border-2 border-sky-600 bg-sky-50 p-3 dark:border-sky-500 dark:bg-sky-950" data-testid="focus-banner">
               <p className="text-lg font-bold text-sky-950 dark:text-sky-50">
-                🧭 さがした乗り方：{hm(focusOn.plan.depSec)} 発 → {hm(focusOn.plan.arrSec)} 着（{focusOn.q.from} → {focusOn.q.to}）
+                🧭 さがした乗り方：{hm(focusOn.plan.leaveSec)} 発 → {hm(focusOn.plan.reachSec)} 着（{focusOn.q.from} → {focusOn.q.to}）
               </p>
               <p className="text-base text-slate-700 dark:text-slate-200">太い線が乗る区間、黄色い丸が乗る・降りる・乗り換えるバス停です。バスの印は、この乗り方で乗る便だけを出しています。</p>
               <ul className="space-y-1">

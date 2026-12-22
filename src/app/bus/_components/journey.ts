@@ -28,6 +28,30 @@ export type Journey = {
   depSec: number
   arrSec: number
   transfers: number
+  startWalk?: JourneyWalk // 選んだバス停から、最初に乗るバス停まで歩く（選んだバス停に時刻が無いとき）
+  endWalk?: JourneyWalk // 最後に降りたバス停から、選んだバス停まで歩く
+  leaveSec: number // 選んだバス停を出る時刻（歩く時間を含む）
+  reachSec: number // 選んだバス停に着く時刻（歩く時間を含む）
+}
+
+// 選んだバス停に時刻が無いとき（京成バスだけのバス停など）に、歩いて行ける時刻のあるバス停。
+// キー＝歩いて行くバス停ID、値＝選んだバス停（near）と、歩く距離・秒
+export type Access = Map<string, { near: string; meters: number; sec: number }>
+export const ACCESS_MAX_M = 600 // 乗る前・降りたあとに歩く距離の上限（約10分）
+
+export function buildAccess(stops: JStop[], chosen: string[], usable: (id: string) => boolean): Access {
+  const out: Access = new Map()
+  const chosenStops = stops.filter((s) => chosen.includes(s.id))
+  for (const b of stops) {
+    if (chosen.includes(b.id) || !usable(b.id)) continue
+    for (const a of chosenStops) {
+      const m = distM(a, b)
+      if (m > ACCESS_MAX_M) continue
+      const old = out.get(b.id)
+      if (!old || m < old.meters) out.set(b.id, { near: a.id, meters: Math.round(m), sec: Math.ceil(m / WALK_M_PER_MIN) * 60 })
+    }
+  }
+  return out
 }
 
 function distM(a: JStop, b: JStop): number {
@@ -66,11 +90,14 @@ type Label = {
 
 // from（バス停IDの集まり）を depart 秒以降に出て、to（バス停IDの集まり）へいちばん早く着く乗り方。
 // 乗り換え回数ごとに「回数を増やすと早く着く」ものだけ返す（早い順）。
-export function searchJourneys(trips: JTrip[], neighbors: Map<string, Neighbor[]>, from: string[], to: string[], depart: number): Journey[] {
-  const target = new Set(to)
+// fromAccess／toAccess を渡すと、選んだバス停から歩いて行けるバス停でも乗り降りする（歩く時間を足す）。
+export function searchJourneys(trips: JTrip[], neighbors: Map<string, Neighbor[]>, from: string[], to: string[], depart: number, fromAccess?: Access, toAccess?: Access): Journey[] {
+  const target = new Set([...to, ...(toAccess?.keys() ?? [])])
+  const tail = (id: string) => (to.includes(id) ? 0 : (toAccess?.get(id)?.sec ?? 0)) // 降りてから、選んだバス停まで歩く秒
   // rounds[k]＝バスに k 本乗って着ける、いちばん早い時刻
   const rounds: Map<string, Label>[] = [new Map()]
   for (const id of from) rounds[0].set(id, { arr: depart, via: { kind: 'origin' } })
+  for (const [id, a] of fromAccess ?? []) if (!rounds[0].has(id)) rounds[0].set(id, { arr: depart + a.sec, via: { kind: 'origin' } })
 
   const results: Journey[] = []
   let bestArr = Infinity
@@ -115,18 +142,29 @@ export function searchJourneys(trips: JTrip[], neighbors: Map<string, Neighbor[]
     rounds.push(cur)
 
     // 目的のバス停に「バスで」着いたもののうち、いちばん早いもの
-    let best: { id: string; lab: Label } | null = null
+    let best: { id: string; reach: number } | null = null
     for (const id of target) {
       const lab = cur.get(id)
-      if (lab && lab.via.kind === 'ride' && (!best || lab.arr < best.lab.arr)) best = { id, lab }
+      if (lab && lab.via.kind === 'ride' && (!best || lab.arr + tail(id) < best.reach)) best = { id, reach: lab.arr + tail(id) }
     }
-    if (best && best.lab.arr < bestArr) {
-      bestArr = best.lab.arr
+    if (best && best.reach < bestArr) {
+      bestArr = best.reach
       const j = rebuild(rounds, k, best.id)
-      if (j) results.push(j)
+      if (j) results.push(withAccess(j, from, to, fromAccess, toAccess))
     }
   }
-  return results.sort((a, b) => a.arrSec - b.arrSec || a.transfers - b.transfers)
+  return results.sort((a, b) => a.reachSec - b.reachSec || a.transfers - b.transfers)
+}
+
+// 乗る前・降りたあとに歩く所を付ける
+function withAccess(j: Journey, from: string[], to: string[], fromAccess?: Access, toAccess?: Access): Journey {
+  const first = j.legs[0].fromStop
+  const last = j.legs[j.legs.length - 1].toStop
+  const a = from.includes(first) ? undefined : fromAccess?.get(first)
+  const b = to.includes(last) ? undefined : toAccess?.get(last)
+  const startWalk = a ? { fromStop: a.near, toStop: first, meters: a.meters, minutes: Math.round(a.sec / 60) } : undefined
+  const endWalk = b ? { fromStop: last, toStop: b.near, meters: b.meters, minutes: Math.round(b.sec / 60) } : undefined
+  return { ...j, startWalk, endWalk, leaveSec: j.depSec - (a?.sec ?? 0), reachSec: j.arrSec + (b?.sec ?? 0) }
 }
 
 function rebuild(rounds: Map<string, Label>[], k: number, endStop: string): Journey | null {
@@ -160,24 +198,25 @@ function rebuild(rounds: Map<string, Label>[], k: number, endStop: string): Jour
     stop = trip.st[board][0]
   }
   if (!legs.length) return null
-  return { legs, walks, depSec: legs[0].depSec, arrSec: legs[legs.length - 1].arrSec, transfers: legs.length - 1 }
+  const depSec = legs[0].depSec
+  const arrSec = legs[legs.length - 1].arrSec
+  return { legs, walks, depSec, arrSec, transfers: legs.length - 1, leaveSec: depSec, reachSec: arrSec }
 }
 
-// 出発時刻をずらして、次の便の案も集める（最大 limit 件・同じ乗り方は1つに）
-export function searchJourneyOptions(trips: JTrip[], neighbors: Map<string, Neighbor[]>, from: string[], to: string[], depart: number, limit = 3): Journey[] {
-  const out: Journey[] = []
-  const seen = new Set<string>()
+// 出発時刻をずらして、次の便の案も集める（最大 limit 件）。
+// 同じ便の組み合わせは1つに（乗る・降りるバス停だけが違うときは、遅く出られて早く着くほうを残す）
+export function searchJourneyOptions(trips: JTrip[], neighbors: Map<string, Neighbor[]>, from: string[], to: string[], depart: number, limit = 3, fromAccess?: Access, toAccess?: Access): Journey[] {
+  const byTrips = new Map<string, Journey>()
   let t = depart
-  for (let n = 0; n < 6 && out.length < limit; n++) {
-    const found = searchJourneys(trips, neighbors, from, to, t)
+  for (let n = 0; n < 10 && byTrips.size < limit; n++) {
+    const found = searchJourneys(trips, neighbors, from, to, t, fromAccess, toAccess)
     if (!found.length) break
     for (const j of found) {
-      const key = j.legs.map((l) => l.tripId + ':' + l.fromStop + '>' + l.toStop).join('|')
-      if (seen.has(key)) continue
-      seen.add(key)
-      out.push(j)
+      const key = j.legs.map((l) => l.tripId).join('|')
+      const old = byTrips.get(key)
+      if (!old || j.reachSec < old.reachSec || (j.reachSec === old.reachSec && j.leaveSec > old.leaveSec)) byTrips.set(key, j)
     }
-    t = Math.min(...found.map((j) => j.depSec)) + 60
+    t = Math.min(...found.map((j) => j.leaveSec)) + 60
   }
-  return out.sort((a, b) => a.arrSec - b.arrSec || a.transfers - b.transfers).slice(0, limit)
+  return [...byTrips.values()].sort((a, b) => a.reachSec - b.reachSec || a.transfers - b.transfers).slice(0, limit)
 }
