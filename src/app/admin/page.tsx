@@ -255,8 +255,8 @@ export default async function AdminHomePage() {
               href="/admin/disaster-openchat"
               className="block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 hover:border-slate-400 dark:hover:border-slate-600 transition"
             >
-              <h2 className="text-lg font-semibold mb-1">オプチャの書き込みを貼る（道路の情報）</h2>
-              <p className="text-sm text-slate-500">LINEオープンチャットの交通情報を貼ると AI が凍結・通行止めなどの場所を読み取り、確かめてから防災MAPに出す</p>
+              <h2 className="text-lg font-semibold mb-1">ネットで見かけた道路の情報を貼る</h2>
+              <p className="text-sm text-slate-500">X・LINEオープンチャット・ニュースなどで見かけた道路の情報を貼ると AI が凍結・通行止めなどの場所を読み取り、確かめてから防災MAPに出す</p>
             </Link>
           </li>
           <li>

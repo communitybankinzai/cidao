@@ -1,7 +1,9 @@
 'use server'
 
-// 管理画面「オプチャの書き込みを貼る」の server actions（2026-12-22 事業主「オプチャの書き込みを管理画面に貼る欄を作って」）。
-// 貼った書き込みを SNS の候補（platform=line_openchat）として入れ、今日 Claude が手で回したのと同じ AI の読み取りに掛ける。
+// 管理画面「ネットで見かけた道路の情報を貼る」の server actions（2026-12-22 事業主「オプチャの書き込みを管理画面に貼る欄を作って」
+// →同日「LINE オープンチャットに限定せず、ネットでみかけた情報であれば何でもよい」）。
+// 貼った書き込みを SNS の候補（オプチャは platform=line_openchat、それ以外は web）として入れ、巡回と同じ AI の読み取りに掛ける。
+// どこで見たか（X・ニュース など）は候補の raw_payload.source_label →道路の情報の source_label に写り、地図の吹き出しに出る。
 // 読み取った点は伏せたまま（holdForReview）。運営がこの画面で「公開」を押したものだけが防災MAPに出る。
 // 書いた人の名前は保存しない（貼る画面で消し、ここでも @メンションを消す）。
 
@@ -17,6 +19,25 @@ import {
 const PAGE = '/admin/disaster-openchat'
 const MAX_MESSAGES = 15
 const MAX_TEXT = 1000
+// 貼った情報の出どころ。画面の選択肢（_components/OpenchatPaste.tsx の SOURCE_OPTIONS）と同じ並び
+export type PasteSource = 'line_openchat' | 'x' | 'facebook' | 'instagram' | 'threads' | 'news' | 'other'
+const SOURCES: Record<PasteSource, { platform: 'line_openchat' | 'web'; label: string }> = {
+  line_openchat: { platform: 'line_openchat', label: 'LINEオープンチャット' },
+  x: { platform: 'web', label: 'X' },
+  facebook: { platform: 'web', label: 'Facebook' },
+  instagram: { platform: 'web', label: 'Instagram' },
+  threads: { platform: 'web', label: 'Threads' },
+  news: { platform: 'web', label: 'ニュース・ウェブ' },
+  other: { platform: 'web', label: 'その他' },
+}
+// 管理画面に貼った情報の platform（一覧・公開・伏せるの対象）
+const PASTE_PLATFORMS = ['line_openchat', 'web']  // page.tsx にも同じ並びがある（'use server' の file は関数しか export できない）
+export type PasteMessage = PastedMessage & { url?: string | null }
+
+function cleanUrl(value: unknown): string {
+  const url = String(value ?? '').trim()
+  return /^https:\/\/[^\s<>"]{3,500}$/.test(url) ? url : ''
+}
 
 function serviceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? ''
@@ -35,30 +56,34 @@ async function requireAdmin() {
 
 export type PasteResult = { ok: true; read: number; reports: number; noLocation: number; none: number; skipped: number; errors: string[] } | { ok: false; error: string }
 
-/** 貼った書き込みを候補に入れ、AI に読ませる（点は伏せたまま） */
-export async function submitOpenchatPaste(messages: PastedMessage[], chat: string): Promise<PasteResult> {
+/** 貼った書き込みを候補に入れ、AI に読ませる（点は伏せたまま）。sourceName は「その他」のときの出どころの名前・オプチャの名前 */
+export async function submitOpenchatPaste(messages: PasteMessage[], source: PasteSource, sourceName = ''): Promise<PasteResult> {
   try {
     await requireAdmin()
     const service = serviceClient()
     const list = (Array.isArray(messages) ? messages : []).slice(0, MAX_MESSAGES)
-      .map((m) => ({ date: String(m.date ?? ''), time: m.time ? String(m.time) : null, text: cleanOpenchatText(String(m.text ?? '')).slice(0, MAX_TEXT) }))
+      .map((m) => ({ date: String(m.date ?? ''), time: m.time ? String(m.time) : null, text: cleanOpenchatText(String(m.text ?? '')).slice(0, MAX_TEXT), url: cleanUrl(m.url) }))
       .filter((m) => m.text)
     if (!list.length) return { ok: false, error: '読み取る書き込みがありません' }
-    const chatLabel = String(chat ?? '').trim().slice(0, 40) || '交通情報'
+    const src = SOURCES[source] ?? SOURCES.other
+    const name = String(sourceName ?? '').normalize('NFKC').trim().slice(0, 30)
+    // 吹き出しに出す出どころ：「その他」は書いた名前があればそれを使う
+    const sourceLabel = source === 'other' && name ? name : src.label
     const now = new Date()
     const rows = list.map((m) => {
       const postedAt = pastedPostedAt(m, now)
-      const hash = createHash('sha256').update(m.text).digest('hex').slice(0, 8)
+      const hash = createHash('sha256').update(`${m.url}\n${m.text}`).digest('hex').slice(0, 8)
       const stamp = m.time ? `${m.date.replaceAll('-', '')}-${m.time.replace(':', '')}` : postedAt.slice(0, 16).replace(/\D/g, '')
       return {
-        platform: 'line_openchat', external_id: `openchat-${stamp}-${hash}`, permalink: '', body_text: m.text, posted_at: postedAt,
-        matched_query: '管理画面に貼り付け', raw_payload: { chat: chatLabel, source: 'line_openchat', entered_by: 'admin_paste' },
+        platform: src.platform, external_id: `${src.platform === 'web' ? 'paste' : 'openchat'}-${stamp}-${hash}`, permalink: m.url, body_text: m.text, posted_at: postedAt,
+        matched_query: '管理画面に貼り付け',
+        raw_payload: { source, source_label: sourceLabel, chat: source === 'line_openchat' ? name : '', entered_by: 'admin_paste' },
       }
     })
     // 同じ書き込みを2回貼っても候補は1つ（platform, external_id は一意）
     const { error: insertError } = await service.from('disaster_sns_candidates').upsert(rows, { onConflict: 'platform,external_id', ignoreDuplicates: true })
     if (insertError) return { ok: false, error: `候補の保存に失敗：${insertError.message}` }
-    const { data: saved } = await service.from('disaster_sns_candidates').select('id').eq('platform', 'line_openchat').in('external_id', rows.map((r) => r.external_id))
+    const { data: saved } = await service.from('disaster_sns_candidates').select('id').eq('platform', src.platform).in('external_id', rows.map((r) => r.external_id))
     const ids = (saved ?? []).map((r) => String(r.id))
     const result = await processSnsRoadCandidates(service, { candidateIds: ids, holdForReview: true, limit: ids.length })
     revalidatePath(PAGE)
@@ -78,7 +103,7 @@ export async function publishOpenchatReport(id: string): Promise<ActionResult> {
   try {
     await requireAdmin()
     const service = serviceClient()
-    const { data: row } = await service.from(SNS_ROAD_TABLE).select('location_basis').eq('id', id).eq('platform', 'line_openchat').maybeSingle()
+    const { data: row } = await service.from(SNS_ROAD_TABLE).select('location_basis').eq('id', id).in('platform', PASTE_PLATFORMS).maybeSingle()
     if (!row) return { ok: false, error: '見つかりません' }
     if (String(row.location_basis || '').startsWith(UNLOCATED_BASIS)) return { ok: false, error: '場所が決まっていません。先に地名を直して探してください' }
     const { error } = await service.from(SNS_ROAD_TABLE).update({ hidden: false, confidence: 'high', updated_at: new Date().toISOString() }).eq('id', id)
@@ -94,7 +119,7 @@ export async function publishOpenchatReport(id: string): Promise<ActionResult> {
 export async function hideOpenchatReport(id: string): Promise<ActionResult> {
   try {
     await requireAdmin()
-    const { error } = await serviceClient().from(SNS_ROAD_TABLE).update({ hidden: true, updated_at: new Date().toISOString() }).eq('id', id).eq('platform', 'line_openchat')
+    const { error } = await serviceClient().from(SNS_ROAD_TABLE).update({ hidden: true, updated_at: new Date().toISOString() }).eq('id', id).in('platform', PASTE_PLATFORMS)
     if (error) return { ok: false, error: error.message }
     revalidatePath(PAGE)
     return { ok: true, message: '伏せました' }
@@ -116,7 +141,7 @@ export async function relocateOpenchatReport(id: string, placeName: string): Pro
     const { error } = await service.from(SNS_ROAD_TABLE).update({
       latitude: located.lat, longitude: located.lng, path: null, section_label: '', location_name: name,
       location_basis: `${MOVED_BASIS}（地名「${name}」・管理画面で探し直し：${located.basis}）`.slice(0, 200), hidden: true, updated_at: new Date().toISOString(),
-    }).eq('id', id).eq('platform', 'line_openchat')
+    }).eq('id', id).in('platform', PASTE_PLATFORMS)
     if (error) return { ok: false, error: error.message }
     revalidatePath(PAGE)
     return { ok: true, message: `「${name}」の場所に置きました。地図で確かめてから「公開」を押してください` }

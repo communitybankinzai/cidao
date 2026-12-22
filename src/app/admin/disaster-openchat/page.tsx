@@ -5,7 +5,8 @@ import { createClient } from '@/lib/supabase/server'
 import { SNS_ROAD_SCAN_TABLE, SNS_ROAD_TABLE, UNLOCATED_BASIS } from '@/lib/disaster-sns-road-ai'
 import { PasteForm, ReviewList, type ReviewItem } from './_components/OpenchatPaste'
 
-// 管理画面「オプチャの書き込みを貼る」（2026-12-22 事業主「オプチャの書き込みを管理画面に貼る欄を作って」）。
+// 管理画面「ネットで見かけた道路の情報を貼る」（2026-12-22 事業主「オプチャの書き込みを管理画面に貼る欄を作って」
+// →同日「LINE オープンチャットという限定はせず、ネットでみかけた情報であれば何でもよい」）。
 // LINE オープンチャット（地域の交通情報）の書き込みを貼る → AI が場所と中身を読む → 運営が確かめて「公開」→ 防災MAPの
 // 「📡 SNSの通行情報」と「🧊 凍結道路」に出る。読み取った点は公開を押すまで伏せたまま。
 
@@ -39,12 +40,12 @@ export default async function AdminDisasterOpenchatPage() {
           <Link href="/admin/sns" className="hover:underline">SNS</Link>
         </nav>
         <header className="space-y-2">
-          <h1 className="text-3xl font-serif font-bold">オプチャの書き込みを貼る（道路の情報）</h1>
+          <h1 className="text-3xl font-serif font-bold">ネットで見かけた道路の情報を貼る</h1>
           <p className="text-sm text-slate-600 dark:text-slate-300">
-            LINE オープンチャット（地域の交通情報）の書き込みをコピーして貼ると、AI が場所と中身（凍結・通行止め・事故など）を読み取ります。
+            X・Facebook・Instagram・LINE オープンチャット・ニュースなど、ネットで見かけた道路の書き込みや記事をコピーして貼ると、AI が場所と中身（凍結・通行止め・事故など）を読み取ります。
             読み取った点は<strong>伏せたまま</strong>下の一覧に並びます。確かめて「公開」を押したものだけが、防災MAPの「📡 SNSの通行情報」と「🧊 凍結道路」に出ます（投稿から24時間）。
           </p>
-          <p className="text-xs text-slate-500">書いた人の名前は保存しません。貼る前の確認画面で名前が残っていたら消してください。AI の読み取りは1件あたり約1円です。</p>
+          <p className="text-xs text-slate-500">書いた人の名前は保存しません。貼る前の確認画面で名前が残っていたら消してください。地図の吹き出しには「どこで見たか」と、入れたときは元の投稿へのリンクが出ます。AI の読み取りは1件あたり約1円です。</p>
         </header>
 
         <PasteForm />
@@ -74,7 +75,10 @@ export default async function AdminDisasterOpenchatPage() {
   )
 }
 
-// 直近3日のオプチャの読み取り結果（画面を作る関数の外で読む：Date.now を描画中に呼ばないため）
+// 管理画面に貼った情報の platform（actions.ts の PASTE_PLATFORMS と同じ）
+const PASTE_PLATFORMS = ['line_openchat', 'web']
+
+// 直近3日の、管理画面に貼った情報の読み取り結果（画面を作る関数の外で読む：Date.now を描画中に呼ばないため）
 async function loadReview(admin: SupabaseClient | null) {
   let items: ReviewItem[] = []
   let notRoad: Array<{ id: string; postedAt: string; text: string; detail: string }> = []
@@ -83,9 +87,9 @@ async function loadReview(admin: SupabaseClient | null) {
     const since = new Date(Date.now() - 3 * 86400000).toISOString()
     const [{ data: reports, error }, { data: candidates }] = await Promise.all([
       admin.from(SNS_ROAD_TABLE)
-        .select('id, candidate_id, kind, cause, location_name, location_basis, latitude, longitude, confidence, summary, hidden, posted_at')
-        .eq('platform', 'line_openchat').gte('posted_at', since).order('posted_at', { ascending: false }).limit(100),
-      admin.from('disaster_sns_candidates').select('id, body_text, posted_at').eq('platform', 'line_openchat').gte('posted_at', since).order('posted_at', { ascending: false }).limit(200),
+        .select('id, candidate_id, kind, cause, location_name, location_basis, latitude, longitude, confidence, summary, hidden, posted_at, source_label, permalink')
+        .in('platform', PASTE_PLATFORMS).gte('posted_at', since).order('posted_at', { ascending: false }).limit(100),
+      admin.from('disaster_sns_candidates').select('id, body_text, posted_at').in('platform', PASTE_PLATFORMS).gte('posted_at', since).order('posted_at', { ascending: false }).limit(200),
     ])
     if (error) loadError = error.message
     const bodyById = new Map((candidates ?? []).map((c) => [String(c.id), String(c.body_text ?? '')]))
@@ -93,6 +97,7 @@ async function loadReview(admin: SupabaseClient | null) {
       const unlocated = String(r.location_basis ?? '').startsWith(UNLOCATED_BASIS)
       return {
         id: String(r.id), postedAt: fmt.format(new Date(String(r.posted_at))), text: bodyById.get(String(r.candidate_id)) ?? '',
+        source: String(r.source_label ?? '') || 'LINEオープンチャット', sourceUrl: /^https:\/\//.test(String(r.permalink ?? '')) ? String(r.permalink) : '',
         kind: KIND_LABEL[String(r.kind)] ?? String(r.kind), cause: CAUSE_LABEL[String(r.cause)] ?? '',
         place: String(r.location_name ?? ''), basis: String(r.location_basis ?? ''), summary: String(r.summary ?? ''),
         lat: Number(r.latitude), lng: Number(r.longitude), unlocated,

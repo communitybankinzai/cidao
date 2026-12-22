@@ -70,6 +70,7 @@ export type SnsRoadReport = {
   postedAt: string
   sourceUrl: string
   platform: string
+  sourceLabel: string   // 運営が管理画面に貼った情報の出どころ（X・ニュース など）。巡回で拾った投稿は空
   confidence: Confidence
   summary: string
   quote: string
@@ -135,6 +136,7 @@ SNSの投稿1件を読み、「特定の道・橋・場所が 通れた／通れ
 - 理由（cause）は本文や写真にはっきり書かれているものだけを選ぶ。分からなければ空文字。
 - 路面の凍結・積雪・スリップは cause=ice。「橋の上が凍っている」「一部凍結あり」は caution、「凍結なし」「問題なし」とはっきり書かれた道は passed で cause=ice。凍結でスリップ事故が起きているときも ice を選ぶ。
 - 媒体が line_openchat（LINEオープンチャット）の書き込みも、ほかのSNSの投稿と同じ決まりで読む。「〜より転載」と書かれたものは人づてなので confidence を medium 以下にする。
+- 媒体が web（運営が管理画面に貼った、X・Facebook・ニュースなどネットで見かけた書き込みや記事）も同じ決まりで読む。報道や役所の発表を写したものは、場所がはっきりしていれば high にしてよい。
 - イベントの交通規制の予告、渋滞の一般論、ニュース記事の丸ごと転載は、場所と時間が特定できなければ location_text を空にする。
 - 「〜から〜まで通行止め」のような区間は、区間の代表となる場所を location_text にし、summary に区間を書く。
 - location_text を道路名だけ（「国道464号」など）にしない。本文に駅・橋・交差点・施設・町名が出てくれば、道路名に添えて必ず含める（例：「国道464号 成田湯川駅付近」「北千葉道路 北須賀交差点」）。
@@ -479,6 +481,12 @@ export function locationTokens(text: string) {
   return tokens.slice(0, 4)
 }
 
+// 管理画面に貼った情報の出どころ（候補の raw_payload.source_label）。巡回で拾った投稿には無い
+function sourceLabelOf(candidate: Candidate): string {
+  const label = (candidate.raw_payload || {}).source_label
+  return typeof label === 'string' ? label.slice(0, 30) : ''
+}
+
 function isDismissedOrQuote(candidate: Candidate) {
   if (candidate.review_status === 'dismissed') return true
   const raw = candidate.raw_payload || {}
@@ -554,6 +562,7 @@ export async function processSnsRoadCandidates(supabase: SupabaseClient, options
             kind: extraction.kind, cause: ROAD_CAUSES.includes(extraction.cause) ? extraction.cause : '',
             location_name: (extraction.location_text || '（場所不明）').slice(0, 80), latitude: UNLOCATED_PLACEHOLDER.lat, longitude: UNLOCATED_PLACEHOLDER.lng,
             confidence: 'low', summary: extraction.summary.slice(0, 120), quote: extraction.quote.slice(0, 200), model: SNS_ROAD_MODEL, hidden: true,
+            source_label: sourceLabelOf(candidate),
             updated_at: new Date().toISOString(),
             location_basis: `${UNLOCATED_BASIS}（${extraction.location_text || '場所なし'}）`,
           }, { onConflict: 'candidate_id' })
@@ -577,6 +586,7 @@ export async function processSnsRoadCandidates(supabase: SupabaseClient, options
           location_basis: `${located.basis}${fromImage ? '・場所名は写真に写った文字から' : ''}`,
           latitude: located.lat, longitude: located.lng, confidence, summary: extraction.summary.slice(0, 120), quote: extraction.quote.slice(0, 200),
           image_note: imageNote, embed_url: embedUrlOf(candidate), model: SNS_ROAD_MODEL, updated_at: new Date().toISOString(),
+          source_label: sourceLabelOf(candidate),
         }
         // 自動で伏せた点だけ戻す。運営が手で伏せたものはそのまま
         if (existing && String(existing.location_basis || '').startsWith(UNLOCATED_BASIS)) row.hidden = false
@@ -611,7 +621,7 @@ export function toPublicReport(row: Record<string, unknown>): SnsRoadReport {
     id: String(row.id), kind: row.kind as RoadKind, cause: (ROAD_CAUSES.includes(row.cause as RoadCause) ? row.cause : '') as RoadCause, lat: Number(row.latitude), lng: Number(row.longitude),
     locationName: String(row.location_name ?? ''), locationBasis: String(row.location_basis ?? ''),
     observedAt: row.observed_at ? String(row.observed_at) : null, postedAt: String(row.posted_at),
-    sourceUrl: String(row.permalink ?? ''), platform: String(row.platform ?? ''), confidence: row.confidence as Confidence,
+    sourceUrl: String(row.permalink ?? ''), platform: String(row.platform ?? ''), sourceLabel: String(row.source_label ?? ''), confidence: row.confidence as Confidence,
     summary: String(row.summary ?? ''), quote: String(row.quote ?? ''), hidden: Boolean(row.hidden),
     imageNote: String(row.image_note ?? ''), embedUrl: String(row.embed_url ?? ''),
     unlocated: String(row.location_basis ?? '').startsWith(UNLOCATED_BASIS),

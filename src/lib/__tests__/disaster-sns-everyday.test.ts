@@ -57,6 +57,10 @@ describe('路面の凍結', () => {
   })
   it('理由 ice を公開用の形でそのまま返す', () => {
     const row = { id: 'y', kind: 'caution', cause: 'ice', latitude: 35.8, longitude: 140.2, posted_at: '2026-12-22T00:00:00Z', confidence: 'high', platform: 'line_openchat', permalink: '' }
-    expect(toPublicReport(row)).toMatchObject({ cause: 'ice', platform: 'line_openchat', sourceUrl: '' })
+    expect(toPublicReport(row)).toMatchObject({ cause: 'ice', platform: 'line_openchat', sourceUrl: '', sourceLabel: '' })
+  })
+  it('管理画面に貼った情報は、どこで見たかと元のURLを公開用の形で返す', () => {
+    const row = { id: 'z', kind: 'blocked', cause: 'ice', latitude: 35.8, longitude: 140.2, posted_at: '2026-12-22T00:00:00Z', confidence: 'high', platform: 'web', permalink: 'https://x.com/a/status/1', source_label: 'X' }
+    expect(toPublicReport(row)).toMatchObject({ platform: 'web', sourceLabel: 'X', sourceUrl: 'https://x.com/a/status/1' })
   })
 })
