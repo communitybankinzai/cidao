@@ -246,6 +246,25 @@ function favSubscribe(fn: () => void) {
   }
 }
 
+// さがした乗り方の履歴（この端末に覚える・新しい順・最大8件）。どこにも送らない
+const HIST_KEY = 'cidao.bus.recentSearches'
+type HistPair = { from: string; to: string }
+function histRead(): string {
+  try {
+    return window.localStorage.getItem(HIST_KEY) ?? '[]'
+  } catch {
+    return '[]'
+  }
+}
+function histWrite(pairs: HistPair[]) {
+  try {
+    window.localStorage.setItem(HIST_KEY, JSON.stringify(pairs.slice(0, 8)))
+  } catch {
+    // 保存できない端末では、覚えないだけにする
+  }
+  favListeners.forEach((fn) => fn())
+}
+
 // バス停の名前を比べやすくする（全角・半角、カタカナ・ひらがな、空白の違いを無くす）
 function normName(s: string): string {
   return s
@@ -257,11 +276,16 @@ function normName(s: string): string {
 
 // バス停を選ぶ欄。名前の一部を入れると一覧が絞られ、6件以下なら候補を大きなボタンで出す。地図からも選べる
 const PICK_SHOW_MAX = 6
-function StopPicker({ label, value, names, yomi, selectClass, onPick, onMap, testId }: { label: string; value: string; names: string[]; yomi: Record<string, string[]>; selectClass: string; onPick: (name: string) => void; onMap: () => void; testId: string }) {
+function StopPicker({ label, value, names, yomi, selectClass, onPick, onMap, testId, recent = [] }: { label: string; value: string; names: string[]; yomi: Record<string, string[]>; selectClass: string; onPick: (name: string) => void; onMap: () => void; testId: string; recent?: string[] }) {
   const [q, setQ] = useState('')
   const key = normName(q)
-  // 名前か読みがな（public/bus/stop_yomi.json）のどちらかに入っていれば出す
-  const hits = useMemo(() => (key ? names.filter((n) => normName(n).includes(key) || (yomi[n] ?? []).some((y) => y.includes(key))) : names), [names, key, yomi])
+  // 名前か読みがな（public/bus/stop_yomi.json）のどちらかに入っていれば出す。最近使ったバス停を先に
+  const hits = useMemo(() => {
+    const found = key ? names.filter((n) => normName(n).includes(key) || (yomi[n] ?? []).some((y) => y.includes(key))) : names
+    if (!key) return found
+    return [...found.filter((n) => recent.includes(n)), ...found.filter((n) => !recent.includes(n))]
+  }, [names, key, yomi, recent])
+  const recentShown = key ? [] : recent.filter((n) => names.includes(n))
   const choose = (n: string) => {
     onPick(n)
     setQ('')
@@ -273,11 +297,30 @@ function StopPicker({ label, value, names, yomi, selectClass, onPick, onMap, tes
         <select className={selectClass} value={value} onChange={(e) => choose(e.target.value)}>
           <option value="">{key ? `（えらぶ・${hits.length}件）` : '（えらぶ）'}</option>
           {value && !hits.includes(value) ? <option value={value}>{value}</option> : null}
-          {hits.map((n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ))}
+          {recentShown.length ? (
+            <>
+              <optgroup label="最近使ったバス停">
+                {recentShown.map((n) => (
+                  <option key={'r-' + n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="すべてのバス停">
+                {hits.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </optgroup>
+            </>
+          ) : (
+            hits.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))
+          )}
         </select>
       </label>
       <div className="flex gap-2">
@@ -371,6 +414,17 @@ export function BusMap() {
   const fitRef = useRef<{ bounds: LatLon[] | null; touched: boolean }>({ bounds: null, touched: false })
   const ref = useRef<{ L: LLeaflet; map: LMap; lines: LLayer[]; stops: Map<string, LLayer>; buses: Map<string, LLayer> } | null>(null)
 
+  const histRaw = useSyncExternalStore(favSubscribe, histRead, () => '[]')
+  const hist = useMemo<HistPair[]>(() => {
+    try {
+      const v = JSON.parse(histRaw)
+      return Array.isArray(v) ? v.filter((x) => x && typeof x.from === 'string' && typeof x.to === 'string') : []
+    } catch {
+      return []
+    }
+  }, [histRaw])
+  // 最近使ったバス停（履歴の乗る・降りるから、新しい順に6か所）
+  const recentStops = useMemo(() => [...new Set(hist.flatMap((h) => [h.from, h.to]))].slice(0, 6), [hist])
   const favRaw = useSyncExternalStore(favSubscribe, favRead, () => '[]')
   const favs = useMemo<string[]>(() => {
     try {
@@ -1010,12 +1064,15 @@ export function BusMap() {
     }
     return { plans, why: 'none', names }
   }, [net, query, todayTrips, tomorrowTrips, neighbors, timedStopIds])
-  function startSearch(day: 'today' | 'tomorrow') {
-    if (!fromName || !toName || fromName === toName) return
+  function startSearch(day: 'today' | 'tomorrow', from = fromName, to = toName) {
+    if (!from || !to || from === to) return
     const m = /^(\d{1,2}):(\d{2})$/.exec(planTime)
     const byNow = timeMode === 'now' || !m
     const depart = day === 'tomorrow' ? 0 : byNow ? (nowMinute ?? 0) : Number(m[1]) * 3600 + Number(m[2]) * 60
-    setQuery({ from: fromName, to: toName, depart, day, byNow })
+    setFromName(from)
+    setToName(to)
+    setQuery({ from, to, depart, day, byNow })
+    histWrite([{ from, to }, ...hist.filter((h) => h.from !== from || h.to !== to)])
     window.setTimeout(() => resultEl.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
   }
 
@@ -1161,9 +1218,31 @@ export function BusMap() {
       ) : null}
       <section ref={searchEl} aria-label="乗り方をさがす" className="scroll-mt-20 space-y-4 rounded-lg border-2 border-sky-200 bg-white p-4 dark:border-sky-900 dark:bg-slate-900">
         <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">🧭 乗り方をさがす</h2>
+        {hist.length ? (
+          <div className="space-y-2" data-testid="bus-history">
+            <p className="text-lg font-bold text-slate-800 dark:text-slate-100">🕘 最近さがした乗り方</p>
+            <div className="flex flex-wrap gap-2">
+              {hist.slice(0, 4).map((h) => (
+                <button
+                  key={h.from + '>' + h.to}
+                  type="button"
+                  data-instant="true"
+                  onClick={() => startSearch('today', h.from, h.to)}
+                  className="min-h-12 rounded-lg border-2 border-sky-600 bg-sky-50 px-3 text-left text-base font-bold text-sky-900 dark:border-sky-500 dark:bg-sky-950 dark:text-sky-100"
+                >
+                  {h.from} → {h.to}
+                </button>
+              ))}
+            </div>
+            <button type="button" data-instant="true" onClick={() => histWrite([])} className="text-sm text-slate-500 underline dark:text-slate-400">
+              履歴を消す（この端末にだけ覚えています）
+            </button>
+          </div>
+        ) : null}
         <StopPicker
           label="① 乗るバス停"
           testId="pick-from"
+          recent={recentStops}
           value={fromName}
           names={stopNames}
           yomi={stopYomi}
@@ -1177,6 +1256,7 @@ export function BusMap() {
         <StopPicker
           label="② 降りるバス停"
           testId="pick-to"
+          recent={recentStops}
           value={toName}
           names={stopNames}
           yomi={stopYomi}
@@ -1262,6 +1342,15 @@ export function BusMap() {
               <p className="text-lg font-bold text-slate-800 dark:text-slate-100">
                 {query.day === 'tomorrow' ? `あす（${tomorrow?.label ?? ''}）の始発から` : query.byNow ? `いま（${hm(query.depart)}）から` : `${hm(query.depart)} から`}：{query.from} → {query.to}
               </p>
+              <button
+                type="button"
+                data-instant="true"
+                data-testid="bus-return"
+                onClick={() => startSearch(query.day, query.to, query.from)}
+                className="min-h-12 w-full rounded-lg border-2 border-slate-400 bg-white px-3 text-lg font-bold text-slate-800 active:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+              >
+                ↩ 帰りをさがす（{query.to} → {query.from}）
+              </button>
               {result.why ? (
                 <div className="space-y-3 rounded-lg border-2 border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950" data-testid="bus-why">
                   <p className="text-lg font-bold leading-relaxed text-amber-950 dark:text-amber-50">
