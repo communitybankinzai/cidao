@@ -486,7 +486,13 @@ function isDismissedOrQuote(candidate: Candidate) {
   return raw.is_quote_post === true || Boolean(embed?.$type?.includes('record'))
 }
 
-export type ProcessOptions = { limit?: number; since?: string; fetcher?: typeof fetch; client?: Anthropic }
+// candidateIds：この候補だけを読む（管理画面にオプチャの書き込みを貼ったとき・2026-12-22）。言葉の絞り込み（looksLikeRoadPost）は掛けない
+// holdForReview：新しく作る点は伏せたまま（運営が管理画面で確かめてから公開）。会員への災害通知も送らない。
+//   場所が決まらなかった通行情報も、運営が地名を直せるよう伏せた点として残す（位置は印西市役所の仮置き）
+export type ProcessOptions = { limit?: number; since?: string; fetcher?: typeof fetch; client?: Anthropic; candidateIds?: string[]; holdForReview?: boolean }
+
+// 場所が決まらなかった書き込みを伏せて残すときの仮の位置（印西市役所）。地図には出さない
+export const UNLOCATED_PLACEHOLDER = { lat: 35.8326, lng: 140.1456 }
 
 // 未判定の候補を古い順に limit 件だけ AI に掛ける。巡回（5分ごと）の末尾から呼ばれるので、1回の量は小さく保つ
 export async function processSnsRoadCandidates(supabase: SupabaseClient, options: ProcessOptions = {}) {
@@ -496,11 +502,15 @@ export async function processSnsRoadCandidates(supabase: SupabaseClient, options
   const fetcher = options.fetcher ?? fetch
   const { data: scanned } = await supabase.from(SNS_ROAD_SCAN_TABLE).select('candidate_id').limit(5000)
   const done = new Set((scanned ?? []).map((row) => String((row as { candidate_id: string }).candidate_id)))
-  const { data: rows, error } = await supabase.from('disaster_sns_candidates')
+  const picked = options.candidateIds?.length ? options.candidateIds.slice(0, 60) : null
+  let candidateQuery = supabase.from('disaster_sns_candidates')
     .select('id, platform, permalink, body_text, posted_at, review_status, raw_payload')
-    .gte('posted_at', since).neq('review_status', 'dismissed').order('posted_at', { ascending: true }).limit(1500)
+    .neq('review_status', 'dismissed').order('posted_at', { ascending: true }).limit(1500)
+  candidateQuery = picked ? candidateQuery.in('id', picked) : candidateQuery.gte('posted_at', since)
+  const { data: rows, error } = await candidateQuery
   if (error) throw new Error(`candidates: ${error.message}`)
-  const targets = ((rows ?? []) as Candidate[]).filter((c) => !done.has(c.id) && !isDismissedOrQuote(c) && looksLikeRoadPost(c.body_text)).slice(0, limit)
+  const wanted = (c: Candidate) => !done.has(c.id) && !isDismissedOrQuote(c) && (picked ? true : looksLikeRoadPost(c.body_text))
+  const targets = ((rows ?? []) as Candidate[]).filter(wanted).slice(0, limit)
   const result = { scanned: 0, reports: 0, noLocation: 0, none: 0, errors: 0, inputTokens: 0, outputTokens: 0, remaining: 0, errorSamples: [] as string[] }
   if (!targets.length) return result
   let client = options.client ?? anthropicClient()
@@ -537,6 +547,17 @@ export async function processSnsRoadCandidates(supabase: SupabaseClient, options
         scan = !extraction.is_road_report || extraction.kind === 'unknown'
           ? { ...scan, result: 'none', detail: extraction.reason.slice(0, 300) }
           : { ...scan, result: 'no_location', detail: `${extraction.location_text || '(場所なし)'}｜${extraction.reason}`.slice(0, 300) }
+        // 管理画面から貼った書き込み：通行情報なのに場所が決まらないものは、運営が地名を直せるよう伏せた点として残す
+        if (options.holdForReview && !existing && scan.result === 'no_location') {
+          await supabase.from(SNS_ROAD_TABLE).upsert({
+            candidate_id: candidate.id, platform: candidate.platform, permalink: candidate.permalink, posted_at: candidate.posted_at,
+            kind: extraction.kind, cause: ROAD_CAUSES.includes(extraction.cause) ? extraction.cause : '',
+            location_name: (extraction.location_text || '（場所不明）').slice(0, 80), latitude: UNLOCATED_PLACEHOLDER.lat, longitude: UNLOCATED_PLACEHOLDER.lng,
+            confidence: 'low', summary: extraction.summary.slice(0, 120), quote: extraction.quote.slice(0, 200), model: SNS_ROAD_MODEL, hidden: true,
+            updated_at: new Date().toISOString(),
+            location_basis: `${UNLOCATED_BASIS}（${extraction.location_text || '場所なし'}）`,
+          }, { onConflict: 'candidate_id' })
+        }
         // 読み直し（rescan）で場所が決まらなくなった既存の点は伏せる。データは残し、運営の一覧に「場所を特定できず」と出す（2026-09-25 事業主決定）
         await supabase.from(SNS_ROAD_TABLE).update({
           hidden: true, location_basis: `${UNLOCATED_BASIS}（${scan.result === 'none' ? '通行情報でない' : extraction.location_text || '場所なし'}）`,
@@ -559,10 +580,12 @@ export async function processSnsRoadCandidates(supabase: SupabaseClient, options
         }
         // 自動で伏せた点だけ戻す。運営が手で伏せたものはそのまま
         if (existing && String(existing.location_basis || '').startsWith(UNLOCATED_BASIS)) row.hidden = false
+        // 管理画面から貼ったもの：運営が確かめるまで伏せる
+        if (options.holdForReview && !existing) row.hidden = true
         const { error: insertError } = await supabase.from(SNS_ROAD_TABLE).upsert(row, { onConflict: 'candidate_id' })
         if (insertError) throw new Error(`report insert: ${insertError.message}`)
         // 地図に一般公開される（確度high・通れない）新しい投稿だけ、希望した会員へ災害通知（10分に最大1通）
-        if (!existing && extraction.kind === 'blocked' && confidence === 'high') {
+        if (!existing && !options.holdForReview && extraction.kind === 'blocked' && confidence === 'high') {
           await notifyFloodRoadAdded('sns', extraction.location_text.slice(0, 20), located.lat != null && located.lng != null ? [[located.lat, located.lng]] : []).catch(() => undefined)
         }
         scan = { ...scan, result: 'report', detail: `${extraction.kind} ${extraction.location_text} (${confidence})${imageCount ? ` 写真${imageCount}枚` : ''}`.slice(0, 300) }
@@ -579,7 +602,7 @@ export async function processSnsRoadCandidates(supabase: SupabaseClient, options
     // Nominatim の利用規約（1秒に1回まで）
     await new Promise((resolve) => setTimeout(resolve, 1100))
   }
-  result.remaining = Math.max(0, ((rows ?? []) as Candidate[]).filter((c) => !done.has(c.id) && !isDismissedOrQuote(c) && looksLikeRoadPost(c.body_text)).length - targets.length)
+  result.remaining = Math.max(0, ((rows ?? []) as Candidate[]).filter(wanted).length - targets.length)
   return result
 }
 
