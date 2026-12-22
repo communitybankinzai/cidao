@@ -624,16 +624,7 @@ export function BusMap() {
     const bounds: LatLon[] = []
     const drawn = new Set<string>()
     if (focusSegs) {
-      // さがした乗り方を見ているとき：ほかの路線は薄く、乗る区間だけ太く。バス停は通る所だけ
-      for (const t of net.trips) {
-        const key = t.shape || `${t.route}|${t.st.map((s) => s[0]).join('>')}`
-        if (drawn.has(key)) continue
-        drawn.add(key)
-        const pts: LatLon[] = t.shape
-          ? net.shapes[t.shape].map((p) => [p[0], p[1]] as LatLon)
-          : t.st.map((s) => stopById.get(s[0])).filter((s): s is Stop => !!s).map((s) => [s.lat, s.lon] as LatLon)
-        if (pts.length >= 2) m.lines.push(m.L.polyline(pts, { color: '#94a3b8', weight: 3, opacity: 0.35, interactive: false }).addTo(m.map))
-      }
+      // さがした乗り方を見ているとき：実際に通る道だけ（ほかの路線は描かない）。乗る区間は太く、バス停は通る所だけ
       for (const w of focusSegs.walks) {
         m.lines.push(m.L.polyline(w, { color: '#b45309', weight: 5, opacity: 0.95, interactive: false, dashArray: '2 8' }).addTo(m.map))
         w.forEach((p) => bounds.push(p))
@@ -1515,7 +1506,7 @@ export function BusMap() {
               <p className="text-lg font-bold text-sky-950 dark:text-sky-50">
                 🧭 さがした乗り方：{hm(focusOn.plan.leaveSec)} 発 → {hm(focusOn.plan.reachSec)} 着（{focusOn.q.from} → {focusOn.q.to}）
               </p>
-              <p className="text-base text-slate-700 dark:text-slate-200">太い線が乗る区間、細い点線が乗るバス停に来るまでの道、黄色い丸が乗る・降りる・乗り換えるバス停です。バスの印は、この乗り方で乗る便だけを出しています。</p>
+              <p className="text-base text-slate-700 dark:text-slate-200">太い線が乗る区間、細い点線が乗るバス停に来るまでの道、黄色い丸が乗る・降りる・乗り換えるバス停です。地図には、この乗り方で通る道と、乗る便のバスの印だけを出しています。</p>
               <ul className="space-y-1">
                 {focusOn.plan.legs.map((l, i) => (
                   <li key={l.tripId + i} className="text-base text-slate-800 dark:text-slate-100">
