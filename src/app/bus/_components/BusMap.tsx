@@ -466,7 +466,7 @@ export function BusMap() {
   // 地図で見ている乗り方の、乗る区間の線・通るバス停・歩く所（乗る便そのものの線を、乗る所から降りる所まで切り出す）
   const focusSegs = useMemo(() => {
     if (!net || !focusOn) return null
-    const legs: { route: string; trip: Trip; pts: LatLon[]; dashed: boolean }[] = []
+    const legs: { route: string; trip: Trip; pts: LatLon[]; dashed: boolean; approach: LatLon[] }[] = [] // approach＝乗る便が、乗るバス停に来るまでの道
     const stopIds = new Set<string>()
     const keyStops = new Set<string>() // 乗る・降りる・乗り換えるバス停
     const walks: LatLon[][] = []
@@ -492,7 +492,17 @@ export function BusMap() {
         pts = part.map((s) => stopById.get(s[0])).filter((s): s is Stop => !!s).map((s) => [s.lat, s.lon] as LatLon)
         dashed = true
       }
-      if (pts.length >= 2) legs.push({ route: trip.route, trip, pts, dashed })
+      // 始発から乗るバス停までの道（乗る前のバスは、ここを走ってくる）
+      let approach: LatLon[] = []
+      if (b > 0) {
+        const s0 = trip.st[0][3]
+        if (shape && s0 != null && d0 != null && d0 > s0) {
+          approach = [pointOnShape(shape, s0), ...shape.filter((p) => p[2] > s0 && p[2] < d0).map((p) => [p[0], p[1]] as LatLon), pointOnShape(shape, d0)]
+        } else {
+          approach = trip.st.slice(0, b + 1).map((s) => stopById.get(s[0])).filter((s): s is Stop => !!s).map((s) => [s.lat, s.lon] as LatLon)
+        }
+      }
+      if (pts.length >= 2) legs.push({ route: trip.route, trip, pts, dashed, approach: approach.length >= 2 ? approach : [] })
       const w = plan.walks[li]
       if (w) {
         const f = stopById.get(w.fromStop)
@@ -627,6 +637,12 @@ export function BusMap() {
       for (const w of focusSegs.walks) {
         m.lines.push(m.L.polyline(w, { color: '#b45309', weight: 5, opacity: 0.95, interactive: false, dashArray: '2 8' }).addTo(m.map))
         w.forEach((p) => bounds.push(p))
+      }
+      for (const l of focusSegs.legs) {
+        if (!l.approach.length) continue
+        m.lines.push(m.L.polyline(l.approach, { color: colorOf.get(l.route) ?? '#2563eb', weight: 4, opacity: 0.9, interactive: false, dashArray: '4 8' }).addTo(m.map))
+        // 地図の範囲は、乗る区間を主に合わせる（来るまでの道は、バスが見える程度に入れる）
+        l.approach.forEach((p) => bounds.push(p))
       }
       for (const l of focusSegs.legs) {
         m.lines.push(m.L.polyline(l.pts, { color: '#0f172a', weight: 12, opacity: 0.45, interactive: false }).addTo(m.map))
@@ -1076,15 +1092,25 @@ export function BusMap() {
     window.setTimeout(() => focusEl.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120)
   }
   // 乗る便が、いまどこにいるか（地図の上の説明に出す）
-  function legState(tripId: string): string {
+  function legState(l: Journey['legs'][number]): string {
     if (!focusOn || focusOn.q.day !== 'today') return 'あすの便です。いまは地図にバスの印は出ません。'
-    const t = tripById.get(tripId)
+    const t = tripById.get(l.tripId)
     if (!t || !clock) return ''
     const start = t.st[0][2]
     const end = t.st[t.st.length - 1][1]
-    if (clock.sec < start) return `まだ始発を出ていません（始発の ${stopById.get(t.st[0][0])?.name ?? ''} を ${hm(start)} に出る予定）。`
-    if (clock.sec > end) return 'この便は、もう終点に着きました。'
-    return '🚌 いま走っています（地図の印）。'
+    const sec = clock.sec
+    if (sec < start) return `まだ始発を出ていません（始発の ${stopById.get(t.st[0][0])?.name ?? ''} を ${hm(start)} に出る予定）。`
+    if (sec > end) return 'この便は、もう終点に着きました。'
+    const name = (id: string) => stopById.get(id)?.name ?? ''
+    if (sec < l.depSec) {
+      // 乗るバス停に来る前：あといくつ先か
+      const b = t.st.findIndex((s) => s[0] === l.fromStop && s[2] === l.depSec)
+      const passed = t.st.filter((s, i) => i < b && s[2] <= sec).length
+      const left = Math.max(1, b - passed + 1)
+      return `🚌 いま走っています（地図の印）。${name(l.fromStop)} まで、あと${left}停留所（${hm(l.depSec)} に来る予定）。`
+    }
+    if (sec <= l.arrSec) return `🚌 いま乗る区間を走っています（${name(l.toStop)} に ${hm(l.arrSec)} 着の予定）。`
+    return `${name(l.toStop)} を過ぎました（この便はまだ走っています）。`
   }
   function showAllRoutes() {
     const m = ref.current
@@ -1489,7 +1515,7 @@ export function BusMap() {
               <p className="text-lg font-bold text-sky-950 dark:text-sky-50">
                 🧭 さがした乗り方：{hm(focusOn.plan.leaveSec)} 発 → {hm(focusOn.plan.reachSec)} 着（{focusOn.q.from} → {focusOn.q.to}）
               </p>
-              <p className="text-base text-slate-700 dark:text-slate-200">太い線が乗る区間、黄色い丸が乗る・降りる・乗り換えるバス停です。バスの印は、この乗り方で乗る便だけを出しています。</p>
+              <p className="text-base text-slate-700 dark:text-slate-200">太い線が乗る区間、細い点線が乗るバス停に来るまでの道、黄色い丸が乗る・降りる・乗り換えるバス停です。バスの印は、この乗り方で乗る便だけを出しています。</p>
               <ul className="space-y-1">
                 {focusOn.plan.legs.map((l, i) => (
                   <li key={l.tripId + i} className="text-base text-slate-800 dark:text-slate-100">
@@ -1497,7 +1523,7 @@ export function BusMap() {
                       {focusOn.plan.legs.length > 1 ? `${i + 1}本目 ` : ''}
                       {hm(l.depSec)} {stopById.get(l.fromStop)?.name} 発
                     </b>
-                    ：{legState(l.tripId)}
+                    ：{legState(l)}
                   </li>
                 ))}
               </ul>
