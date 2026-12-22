@@ -3,7 +3,8 @@
 // 受け付けの決まり（ここ）・API（/api/disaster/ice-reports）・表（disaster_ice_reports）をまとめて分けておく。
 
 export const ICE_TABLE = 'disaster_ice_reports'
-export const ICE_KINDS = ['ice', 'snow'] as const
+// melted＝溶けていた（凍っていなかった）。2026-12-22 事業主「『溶けていた』と登録できるボタンも足して」
+export const ICE_KINDS = ['ice', 'snow', 'melted'] as const
 export type IceKind = (typeof ICE_KINDS)[number]
 export const ICE_SHOW_HOURS = 24          // 地図に出すのは見た時刻から24時間
 export const ICE_MAX_NOTE = 120

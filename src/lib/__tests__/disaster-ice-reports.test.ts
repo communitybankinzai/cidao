@@ -23,6 +23,11 @@ describe('凍結の地点登録', () => {
     expect(parseIceReport({ ...ok, observedAt: '2026-12-22T10:00:00Z' }, now)).toEqual({ error: 'observed_in_future' })
     expect(parseIceReport({ ...ok, deviceId: 'x' }, now)).toEqual({ error: 'invalid_device_id' })
   })
+  it('「溶けていた」も受け、一般向けの形でもそのまま返す', () => {
+    const r = parseIceReport({ ...ok, kind: 'melted' }, now)
+    expect('row' in r && r.row.kind).toBe('melted')
+    expect(toPublicIce({ id: 'm', kind: 'melted', latitude: 35.8, longitude: 140.1, observed_at: 't', created_at: 'c', note: '' }).kind).toBe('melted')
+  })
   it('一般向けの形に端末IDを出さない', () => {
     const p = toPublicIce({ id: 'a', kind: 'snow', latitude: 35.8, longitude: 140.1, observed_at: 't', created_at: 'c', note: '', device_id: 'secret', ip_hash: 'h', hidden: true })
     expect(p).toEqual({ id: 'a', kind: 'snow', lat: 35.8, lng: 140.1, observedAt: 't', createdAt: 'c', note: '' })
