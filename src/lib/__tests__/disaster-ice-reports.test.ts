@@ -1,6 +1,6 @@
 // 凍結・積雪の地点登録の受け付け（2026-12-22）
 import { describe, expect, it } from 'vitest'
-import { parseIceReport, toPublicIce } from '../disaster-ice-reports'
+import { parseIceReport, pathMidpoint, toPublicIce } from '../disaster-ice-reports'
 import { matchesScope, type MonitorItem } from '../disaster-sns-monitor'
 
 const now = Date.parse('2026-12-22T09:00:00Z')
@@ -46,5 +46,31 @@ describe('SNS巡回で凍結の投稿を拾う', () => {
   })
   it('場所語の無い凍結の話は候補にしない', () => {
     expect(matchesScope(item('北海道は路面凍結がひどい'))).toBe(false)
+  })
+})
+
+describe('凍結の線の登録（2026-12-22）', () => {
+  const line = [[35.8300, 140.1400], [35.8300, 140.1400], [35.8310, 140.1420], [35.8320, 140.1440]]
+  it('線を受け、続けて同じ点はまとめ、地点には線の真ん中を入れる', () => {
+    const r = parseIceReport({ deviceId: 'device_12345', kind: 'snow', path: line }, now)
+    expect('row' in r).toBe(true)
+    if (!('row' in r)) return
+    expect(r.row.kind).toBe('snow')
+    expect(r.row.path).toEqual([[35.83, 140.14], [35.831, 140.142], [35.832, 140.144]])
+    expect(r.row.latitude).toBeCloseTo(35.831, 4)
+    expect(r.row.longitude).toBeCloseTo(140.142, 4)
+  })
+  it('1点だけ・範囲外・10km超の線は受けない', () => {
+    expect(parseIceReport({ ...ok, path: [[35.83, 140.14], [35.83, 140.14]] }, now)).toEqual({ error: 'invalid_path' })
+    expect(parseIceReport({ ...ok, path: [[35.83, 140.14], [35.0, 140.14]] }, now)).toEqual({ error: 'out_of_area' })
+    expect(parseIceReport({ ...ok, path: [[35.75, 140.0], [35.90, 140.3]] }, now)).toEqual({ error: 'path_too_long' })
+    expect(parseIceReport({ ...ok, path: 'x' }, now)).toEqual({ error: 'invalid_path' })
+  })
+  it('線が無い行はこれまでどおり地点、線のある行は path も返す', () => {
+    expect(parseIceReport(ok, now)).toMatchObject({ row: { path: null } })
+    const row = { id: 'a', kind: 'ice', latitude: 35.83, longitude: 140.14, path: [[35.83, 140.14], [35.831, 140.142]], observed_at: 't', created_at: 'c', note: '' }
+    expect(toPublicIce(row).path).toEqual([[35.83, 140.14], [35.831, 140.142]])
+    expect(toPublicIce({ ...row, path: null }).path).toBeUndefined()
+    expect(pathMidpoint([[35.83, 140.14], [35.84, 140.14]])).toEqual([35.835, 140.14])
   })
 })

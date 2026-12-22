@@ -1,7 +1,7 @@
 // 防災MAP「🧊 凍結・雪」の地点登録 API（2026-12-22 事業主決定A「凍結専用の地点登録」）。
 // GET   : 見た時刻から24時間以内の地点（一般向け・hidden を除く）。?all=1＋合言葉で運営向け（伏せたものも・48時間）
 //         ?history=1 で過去の記録（1年分・場所と種類と時刻だけ。地図の「前に凍った場所」用・2026-12-22 事業主決定A）
-// POST  : 閲覧者が地図で指した1地点を保存する（匿名・端末IDと IP ハッシュで間隔制限）
+// POST  : 閲覧者が地図で指した1地点、または道に沿ってなぞった線（path・2026-12-22）を保存する（匿名・端末IDと IP ハッシュで間隔制限）
 // DELETE: ?id=&deviceId= で本人の取り消し（同じ端末・送ってから10分以内。行は消さず hidden=true）
 // PATCH : 運営が伏せる／戻す（?id=・body {hidden}・合言葉）
 // 大雨の passed-roads とは別にしてある（雨量の照合・冠水の通知を付けないため）。決まりは src/lib/disaster-ice-reports.ts
@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import {
-  ICE_MIN_INTERVAL_SECONDS, ICE_SHOW_HOURS, ICE_TABLE, ICE_UNDO_MINUTES, parseIceReport, toPublicIce, type IceInput,
+  ICE_MIN_INTERVAL_SECONDS, ICE_SHOW_HOURS, ICE_TABLE, ICE_UNDO_MINUTES, parseIceReport, publicPath, toPublicIce, type IceInput,
 } from '@/lib/disaster-ice-reports'
 
 export const runtime = 'nodejs'
@@ -54,7 +54,7 @@ function ipHash(request: Request) {
   return ip ? createHash('sha256').update(`ice-reports:${ip}`).digest('hex').slice(0, 32) : ''
 }
 
-const COLUMNS = 'id, kind, latitude, longitude, observed_at, created_at, note, hidden'
+const COLUMNS = 'id, kind, latitude, longitude, path, observed_at, created_at, note, hidden'
 
 export async function GET(request: Request) {
   const supabase = serviceClient()
@@ -64,12 +64,15 @@ export async function GET(request: Request) {
   if (new URL(request.url).searchParams.has('history')) {
     // 過去の記録：伏せたものは除き、メモは出さない（場所・種類・見た時刻だけ）
     const yearAgo = new Date(Date.now() - 366 * 24 * 3600_000).toISOString()
-    const { data, error } = await supabase.from(ICE_TABLE).select('id, kind, latitude, longitude, observed_at')
+    const { data, error } = await supabase.from(ICE_TABLE).select('id, kind, latitude, longitude, path, observed_at')
       .eq('hidden', false).gte('observed_at', yearAgo).order('observed_at', { ascending: false }).limit(2000)
     if (error) return json(request, { error: 'read_failed' }, 500)
     const response = json(request, {
       generatedAt: new Date().toISOString(),
-      history: (data ?? []).map((r) => ({ id: String(r.id), kind: String(r.kind), lat: Number(r.latitude), lng: Number(r.longitude), observedAt: String(r.observed_at) })),
+      history: (data ?? []).map((r) => {
+        const path = publicPath(r.path)
+        return { id: String(r.id), kind: String(r.kind), lat: Number(r.latitude), lng: Number(r.longitude), ...(path ? { path } : {}), observedAt: String(r.observed_at) }
+      }),
       note: '防災MAPの閲覧者が過去に登録した凍結・積雪の地点です（匿名・未確認）。',
     })
     response.headers.set('Cache-Control', 'public, max-age=0, s-maxage=600, stale-while-revalidate=1200')
