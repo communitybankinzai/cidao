@@ -1163,6 +1163,11 @@ export function BusMap() {
     if (sec <= l.arrSec) return `🚌 いま乗る区間を走っています（${name(l.toStop)} に ${hm(l.arrSec)} 着の予定）。`
     return `${name(l.toStop)} を過ぎました（この便はまだ走っています）。`
   }
+  // 乗るバス停がその便の始発か（始発なら、来るまでの点線は無い）
+  function startsHere(l: Journey['legs'][number]): boolean {
+    const t = tripById.get(l.tripId)
+    return !!t && t.st[0][0] === l.fromStop && t.st[0][2] === l.depSec
+  }
   function showAllRoutes() {
     const m = ref.current
     const b = fitRef.current.bounds
@@ -1598,7 +1603,7 @@ export function BusMap() {
               <p className="text-lg font-bold text-sky-950 dark:text-sky-50">
                 🧭 さがした乗り方：{hm(focusOn.plan.leaveSec)} 発 → {hm(focusOn.plan.reachSec)} 着（{focusOn.q.from} → {focusOn.q.to}）
               </p>
-              <p className="text-base text-slate-700 dark:text-slate-200">太い線が乗る区間、細い点線が乗るバス停に来るまでの道、黄色い丸が乗る・降りる・乗り換えるバス停です。地図には、この乗り方で通る道と、乗る便のバスの印だけを出しています。</p>
+              <p className="text-base text-slate-700 dark:text-slate-200">太い線が乗る区間、点線が乗るバス停に来るまでの道、黄色い丸が乗る・降りる・乗り換えるバス停です。地図には、この乗り方で通る道と、乗る便のバスの印だけを出しています。</p>
               <ul className="space-y-1">
                 {focusOn.plan.legs.map((l, i) => (
                   <li key={l.tripId + i} className="text-base text-slate-800 dark:text-slate-100">
@@ -1607,6 +1612,11 @@ export function BusMap() {
                       {hm(l.depSec)} {stopById.get(l.fromStop)?.name} 発
                     </b>
                     ：{legState(l)}
+                    {startsHere(l) ? (
+                      <span className="block text-sm text-slate-600 dark:text-slate-300" data-testid="leg-first-stop">
+                        （{stopById.get(l.fromStop)?.name} がこの便の始発なので、来るまでの点線はありません）
+                      </span>
+                    ) : null}
                   </li>
                 ))}
               </ul>
