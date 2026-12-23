@@ -1838,6 +1838,22 @@ export function BusMap() {
         </div>
       </details>
 
+      {/* 電車の走行位置は事業者のページへのリンクだけ（転載が禁じられているため、位置は取り込まない。2026-12-23 事業主決定A） */}
+      <section aria-label="電車の今の位置" className="space-y-1 text-sm text-slate-700 dark:text-slate-200">
+        <h3 className="font-semibold">電車の今の位置</h3>
+        <a
+          href="https://zaisen.tid-keisei.jp/html/zaisen.html"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-block py-1 font-semibold text-sky-700 underline dark:text-sky-300"
+        >
+          🚃 京成線・北総線の列車走行位置を見る ↗
+        </a>
+        <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          最初は京成本線が出ます。千葉ニュータウン中央・印西牧の原・印旛日本医大の駅は、「路線選択」で「成田スカイアクセス線・北総線」を選んでください。JR成田線は入っていません。
+        </p>
+      </section>
+
       {net ? (
         <section aria-label="バス会社の連絡先" className="space-y-2 text-sm text-slate-700 dark:text-slate-200">
           <h3 className="font-semibold">バス会社に聞く</h3>
