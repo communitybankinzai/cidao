@@ -52,8 +52,9 @@ export default function HelpBousaiMapPage() {
         <ol className={`${body} list-decimal pl-5 space-y-1`}>
           <li>
             <a href={MAP_RAIN_URL} target="_blank" rel="noopener noreferrer" className={link}>防災MAP（冠水の用途）↗</a>
-            を開き、「🚫 通れない道」か「🔵 通れた道」を押します。
+            を開き、地図の右下の「✏ 道を記録」を押します。
           </li>
+          <li>開いた枠の「🚫 通れない道を追加」か「🔵 通れた道を追加」を押します（見るだけのときは、枠を開かなくてかまいません）。</li>
           <li>地図の道を、始まり → 曲がり角 → 終わりの順にタップしてなぞります。点は指で動かせ、点の間の「＋」で経過点を足せます。</li>
           <li>
             「いつの状況？」で、通った時刻を選びます。「🕐 時刻を指定」なら、24時間以内の○時○分ごろを入れられます。
