@@ -8,6 +8,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { Button } from '@/components/ui/button'
 import { PROPOSAL_CATEGORIES } from '@/lib/categories'
 import { EVENT_NOTIFY_OPTIONS, eventNotifyMode, isEventNotifyMode } from '@/lib/event-notify-mode'
+import { MOBILE_CARRIERS, normalizeMobileCarriers } from '@/lib/mobile-carriers'
 import { saveGomiPrefs, updateProfile } from '../actions'
 import { initialResidenceChoice, parseResidenceChoice } from '@/lib/residence-choice'
 import ResidencyTownField from './_components/ResidencyTownField'
@@ -58,6 +59,7 @@ export default async function EditProfilePage({
   // 表示名の確認がまだの人（2026-11-28：仮登録・本登録の区別をやめ、確認の有無だけを見る）
   const needsConfirm = !member.profile_confirmed_at
   const currentEventMode = eventNotifyMode(member.contact_preferences)
+  const currentCarriers = normalizeMobileCarriers(member.mobile_carriers)
 
   // 所属団体 picker 用データ
   const { data: orgs } = await supabase
@@ -114,6 +116,7 @@ export default async function EditProfilePage({
           ? (formData.get('event_notify_mode') as 'instant' | 'digest' | 'off')
           : currentEventMode,
         notify_freefree: formData.get('notify_freefree') === 'on',
+        mobile_carriers: formData.getAll('mobile_carriers').map(String),
       })
     } catch (e) {
       backWithError('profile', e)
@@ -365,6 +368,25 @@ export default async function EditProfilePage({
                   <span className="block text-xs text-slate-500">地域応援掲示板に新しい掲載があったときにベル🔔でお知らせします。外すと、新しい掲載に気づく手段がなくなります</span>
                 </span>
               </label>
+            </div>
+          </Field>
+
+          <Field label="使っている携帯会社（複数選択可・任意）">
+            <div className="space-y-2 text-sm">
+              <p className="text-xs leading-relaxed text-slate-500">
+                選んだ会社で通信障害が起きたときに、スマホへプッシュ通知を送ります（
+                <Link href="/me" className="text-blue-600 hover:underline">マイページ</Link>
+                でプッシュ通知を許可している場合）。選ばなければ送りません。選んだ会社は、ほかの人には表示されません。
+              </p>
+              {MOBILE_CARRIERS.map((c) => (
+                <label key={c.key} className="flex items-start gap-2">
+                  <input type="checkbox" name="mobile_carriers" value={c.key} defaultChecked={currentCarriers.includes(c.key)} className="mt-1" />
+                  <span>{c.label}</span>
+                </label>
+              ))}
+              <p className="text-xs text-slate-500">
+                障害の検出は、各社の公式のお知らせをもとにした試作の仕組みです。遅れや取りこぼしがあります。
+              </p>
             </div>
           </Field>
         </div>

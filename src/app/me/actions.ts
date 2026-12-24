@@ -13,6 +13,7 @@ import { eventNotifyPrefs, type EventNotifyMode } from '@/lib/event-notify-mode'
 import { REGISTER_CONFIRM_PUSH_KEY } from '@/lib/register-confirm-pref'
 import { isGomiTown } from '@/lib/gomi'
 import { BROADCAST_CHANNEL_LABEL, findBroadcastTopic, type BroadcastChannel } from '@/lib/broadcast-notify-prefs'
+import { normalizeMobileCarriers } from '@/lib/mobile-carriers'
 
 // 退会（ソフトデリート）。仕様書 v2.1 §4.4：退会から30日以内は復元可。
 // 30日経過後の物理削除（匿名化）バッチは未実装のため、それまでは
@@ -55,6 +56,7 @@ type ProfileUpdate = {
   proposal_email: boolean       // 提案・投票のメール通知（contact_preferences.proposal_email）
   event_notify_mode: EventNotifyMode // 新着イベントの知らせ方（その都度／毎日18時にまとめて／受け取らない）。notify_event も一緒に保存する
   notify_freefree: boolean      // FreeFree掲示板の新着（contact_preferences.notify_freefree）
+  mobile_carriers: string[]     // 使っている携帯会社（その会社の通信障害のプッシュの宛先。空＝選ばない）
 }
 
 export async function updateProfile(input: ProfileUpdate) {
@@ -94,6 +96,7 @@ export async function updateProfile(input: ProfileUpdate) {
     // DBカラムと既存値は保持するが、以後更新しない
     ranking_opt_in: input.ranking_opt_in,
     contact_preferences: prefs,
+    mobile_carriers: normalizeMobileCarriers(input.mobile_carriers),
   }
 
   // 表示名の確認を初めて済ませた保存か（いまの値を読めなかったときは、通知を二重に出さないよう false）
