@@ -108,3 +108,28 @@ describe('POST /api/disaster/carrier-alert', () => {
     expect(log.size).toBe(0)
   })
 })
+
+describe('POST /api/disaster/carrier-watch', () => {
+  const run = async (auth?: string) => {
+    const { POST } = await import('@/app/api/disaster/carrier-watch/route')
+    return POST(new Request('https://example.test/api/disaster/carrier-watch', { method: 'POST', headers: auth ? { authorization: auth } : {} }))
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('合言葉が無ければ起動しない', async () => {
+    const f = vi.fn()
+    vi.stubGlobal('fetch', f)
+    vi.stubEnv('CRON_SECRET', 's')
+    expect((await run()).status).toBe(401)
+    expect(f).not.toHaveBeenCalled()
+  })
+  it('cbi-site の取り込みを起動する', async () => {
+    const f = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', f)
+    vi.stubEnv('CRON_SECRET', 's')
+    vi.stubEnv('GITHUB_DISPATCH_TOKEN', 't')
+    expect((await run('Bearer s')).status).toBe(200)
+    expect(f.mock.calls[0][0]).toBe('https://api.github.com/repos/communitybankinzai/cbi-site/dispatches')
+    expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ event_type: 'carrier-watch' })
+  })
+})
