@@ -218,7 +218,8 @@ export function opensOnHoliday(h: Hospital): boolean {
 export const HOSPITAL_FILTERS: { key: string; label: string; words: string[] }[] = [
   { key: 'naika', label: '内科', words: ['内科'] },
   { key: 'shonika', label: '小児科', words: ['小児科'] },
-  { key: 'geka', label: '外科・整形外科', words: ['外科'] },
+  { key: 'seikei', label: '整形外科', words: ['整形外科'] },
+  { key: 'geka', label: '外科', words: ['外科'] },
   { key: 'ganka', label: '眼科', words: ['眼科'] },
   { key: 'jibika', label: '耳鼻科', words: ['耳鼻'] },
   { key: 'hifuka', label: '皮膚科', words: ['皮膚', '皮フ'] },
@@ -273,9 +274,9 @@ export function matchesHospitalFilter(h: Hospital, key: string): boolean {
   if (h.kind === '歯科') return false
   // 「内科」は「心療内科」だけの所を除く（からだの内科を探す人のため）
   if (key === 'naika') return h.dept.some((d) => d.includes('内科') && !d.includes('心療内科'))
-  // 「外科・整形外科」は、その科そのものがある所だけ（形成外科のある皮膚科や、脳神経外科・乳腺外科だけの所が混ざらないように・2026-12-25 事業主の指摘）。
+  // 「外科」と「整形外科」は別のボタンにし（2026-12-25 事業主決定）、その科そのものがある所だけ（形成外科のある皮膚科や、脳神経外科・乳腺外科だけの所が混ざらないように・2026-12-25 事業主の指摘）。
   // 形成外科などは「ほかの科を名前で」で探せる
-  if (key === 'geka') return h.dept.some((d) => d.split('・').some((x) => x === '外科' || x === '整形外科'))
+  if (key === 'geka' || key === 'seikei') return h.dept.some((d) => d.split('・').includes(f.words[0]))
   return h.dept.some((d) => f.words.some((w) => d.includes(w)))
 }
 
