@@ -135,6 +135,54 @@ export function YearEndClinics({ serverToday }: { serverToday: string }) {
         </div>
       </div>
 
+      {/* 熱があるとき（2026-12-25 事業主決定A）。発熱外来の指定・公表は県が2024年3月末で終えていて、今の公式の一覧が無い。
+          そこで一覧は作らず、内科・小児科を選んで電話で伝える手順だけを案内する */}
+      <div className="space-y-2 rounded-lg border border-orange-300 bg-orange-50 p-3 text-sm leading-relaxed text-orange-950 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-100">
+        <h3 className="text-base font-bold">熱があるとき</h3>
+        <ol className="list-decimal space-y-2 pl-5">
+          <li>
+            日にちを選んで、どちらかを押す
+            <span className="mt-1 flex flex-wrap gap-2">
+              {[
+                { key: 'naika', label: '大人：内科' },
+                { key: 'shonika', label: '子ども：小児科' },
+              ].map((f) => (
+                <button
+                  data-instant="true"
+                  key={f.key}
+                  type="button"
+                  aria-pressed={filter === f.key}
+                  onClick={() => {
+                    setFilter(f.key)
+                    setAllRows(false)
+                  }}
+                  className={`min-h-11 rounded-full border px-4 text-sm font-semibold transition ${chip(filter === f.key)}`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </span>
+          </li>
+          <li>
+            行く前に電話で<b>「熱がある」</b>と伝え、診てもらえるか、何時にどこから入るかを聞く（熱のある人の時間や入口を分けている所があります）
+          </li>
+          <li>
+            診てもらえる所が無いとき、迷うときは、電話で相談する
+            <span className="flex flex-wrap gap-x-4">
+              <a href="tel:%237119" className="inline-flex min-h-11 items-center font-bold underline">
+                大人 #7119
+              </a>
+              <a href="tel:%238000" className="inline-flex min-h-11 items-center font-bold underline">
+                子ども #8000
+              </a>
+              <a href="#hospitals-emergency" className="inline-flex min-h-11 items-center underline">
+                受付時間とほかの電話
+              </a>
+            </span>
+          </li>
+        </ol>
+      </div>
+
       <p className="text-base font-bold text-slate-900 dark:text-slate-100" aria-live="polite">
         {dayText}に診療：{list.length}件
       </p>
