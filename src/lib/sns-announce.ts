@@ -14,7 +14,7 @@ import { generateSnsContent, gourmetShopUrl, type SnsMedium, type SnsTarget } fr
 import { fetchSnsTarget, gourmetSnsTarget, type GourmetReportForSns } from '@/lib/sns-target'
 import { dispatchLogs } from '@/lib/sns-dispatch'
 import { insertNotification } from '@/lib/notify'
-import { orgSnsAutoApprove, shouldAnnounceOrg } from '@/lib/org-sns-share'
+import { orgMediaToCreate, orgSnsAutoApprove, shouldAnnounceOrg } from '@/lib/org-sns-share'
 import { normalizeMailFrom } from '@/lib/mail'
 import { canRepostNow, HELD_WITHIN_24H_NOTE, isSameSnsContent } from '@/lib/sns-edit-compare'
 import { notifyPendingSnsTakedowns } from '@/lib/sns-takedown'
@@ -112,7 +112,7 @@ export async function announceProposalToSns(
   }
 }
 
-// 団体の新規登録・紹介内容更新時のSNS告知下書きを作成する（Threads のみ）。
+// 団体の新規登録・紹介内容更新時のSNS告知下書きを作成する（Threads・Facebook・Instagram。2026-12-25 までは Threads のみ）。
 // 2026-11-18 事業主決定A：団体が「紹介してよい」と答えている（sns_share=true）ときは承認済みで作り、毎日18時台の配信に回す。
 // 団体に聞いていない（null）ときは、これまでどおり承認待ち。
 // ローテーション廃止（2026-08-15）に伴い、団体はイベントドリブンで告知する。
@@ -125,17 +125,22 @@ export async function announceOrgToSns(org: {
   if (!supabase) return { created: 0 }
 
   try {
-    // 重複抑制：同団体の未配信下書きが残っている、または直近30日に配信済みなら作らない
+    // 重複抑制：同団体の未配信下書きが残っている、または直近30日に配信済みの媒体には作らない
     // （連続編集や登録→即編集で下書きが積み上がるのを防ぐ）
     const since = new Date(Date.now() - 30 * 86400_000).toISOString()
-    const { data: existing } = await supabase
+    const { data: existing, error: existingErr } = await supabase
       .from('sns_post_logs')
-      .select('id, status, created_at')
+      .select('medium')
       .eq('target_type', 'org')
       .eq('target_id', org.id)
       .or(`status.eq.pending,and(status.eq.success,created_at.gte.${since})`)
-      .limit(1)
-    if (existing && existing.length > 0) return { created: 0 }
+    // 確認できなかったときは作らない（同じ紹介が2回出るのを防ぐ）
+    if (existingErr) {
+      console.error('[sns-announce] org lookup failed:', existingErr.message)
+      return { created: 0 }
+    }
+    const media = orgMediaToCreate((existing ?? []) as Array<{ medium: string }>)
+    if (media.length === 0) return { created: 0 }
 
     // 本文は最新のDB内容から生成（更新時は更新後の紹介文で告知するため）
     const { data: row } = await supabase
@@ -145,32 +150,30 @@ export async function announceOrgToSns(org: {
       .maybeSingle()
     // 団体が「SNSでは紹介しない」を選んだときは、下書きを作らない（2026-11-16）
     if (!shouldAnnounceOrg(row?.sns_share as boolean | null | undefined)) return { created: 0 }
-    const content = generateSnsContent(
-      {
-        target_type: 'org',
-        target_id: org.id,
-        title: String(row?.name ?? org.name),
-        body: (row?.description as string | null) ?? null,
-      },
-      'threads',
-    )
-    const orgAuto = orgSnsAutoApprove(row?.sns_share as boolean | null | undefined)
-    const { error } = await supabase.from('sns_post_logs').insert({
+    const target: SnsTarget = {
       target_type: 'org',
       target_id: org.id,
-      medium: 'threads',
+      title: String(row?.name ?? org.name),
+      body: (row?.description as string | null) ?? null,
+    }
+    const orgAuto = orgSnsAutoApprove(row?.sns_share as boolean | null | undefined)
+    const now = new Date().toISOString()
+    const { error } = await supabase.from('sns_post_logs').insert(media.map((medium) => ({
+      target_type: 'org',
+      target_id: org.id,
+      medium,
       status: 'pending',
-      content,
-      approved_at: orgAuto ? new Date().toISOString() : null,
+      content: generateSnsContent(target, medium),
+      approved_at: orgAuto ? now : null,
       error_message: orgAuto ? 'org announce: auto approved (org consented)' : 'org announce: awaiting approval',
-    })
+    })))
     if (error) {
       console.error('[sns-announce] org insert failed:', error.message)
       return { created: 0 }
     }
 
-    await notifyAdminsOfPendingDrafts(supabase, orgAuto ? `団体「${org.name}」（団体の同意あり・承認済み。18時台に自動で配信されます。止めるときは見送りを押してください）` : `団体「${org.name}」`, 1)
-    return { created: 1 }
+    await notifyAdminsOfPendingDrafts(supabase, orgAuto ? `団体「${org.name}」（団体の同意あり・承認済み。18時台に自動で配信されます。止めるときは見送りを押してください）` : `団体「${org.name}」`, media.length)
+    return { created: media.length }
   } catch (e) {
     console.error('[sns-announce] org failed:', e instanceof Error ? e.message : e)
     return { created: 0 }

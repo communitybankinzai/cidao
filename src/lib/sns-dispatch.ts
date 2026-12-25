@@ -273,7 +273,9 @@ export async function dispatchLogs(
                 ? `${SITE_BASE}/api/og/event/${log.target_id}`
                 : log.target_type === 'gourmet'
                   ? `${SITE_BASE}/api/og/gourmet/${log.target_id}`
-                  : undefined
+                  : log.target_type === 'org'
+                    ? `${SITE_BASE}/api/og/org/${log.target_id}`
+                    : undefined
       const out = await postToMedium(log.medium, content, creds, { imageUrl })
       await markLog(supabase, log.id, out.status, out.message, out.posted_id)
       // 「紹介済み」は実際に配信できたときだけ刻む。下書きを作った時点では刻まない

@@ -62,7 +62,7 @@ export default function SnsDraftEditor({ log }: { log: DraftLog }) {
   const approved = !!log.approved_at
   // sns-dispatch.ts の imageUrl と同じ対象。配信される画像をそのまま見せる
   const previewUrl =
-    log.medium === 'instagram' && log.target_id && (log.target_type === 'freefree' || log.target_type === 'proposal' || log.target_type === 'gourmet')
+    log.medium === 'instagram' && log.target_id && (log.target_type === 'freefree' || log.target_type === 'proposal' || log.target_type === 'gourmet' || log.target_type === 'org')
       ? `/api/og/${log.target_type}/${log.target_id}`
       : null
 

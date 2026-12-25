@@ -224,7 +224,9 @@ export function generateSnsContent(target: SnsTarget, medium: SnsMedium, now = D
     }
     case 'org': {
       prefix = '【印西の団体👥】'
-      body = `${target.title}\n${truncate(target.body ?? '', 120)}`
+      // Facebook・Instagram は字数に余裕があるので、紹介文を長めに載せる（2026-12-25）
+      const introMax = medium === 'facebook' || medium === 'instagram' ? 400 : 120
+      body = `${target.title}\n${truncate((target.body ?? '').replace(/\r\n?/g, '\n'), introMax)}`
       hashtags = ORG_HASHTAGS
       break
     }
@@ -284,6 +286,10 @@ export function generateSnsContent(target: SnsTarget, medium: SnsMedium, now = D
       return `${lead}${prefix}\n${body}\n\nCBIの活動に協力してくださる印西市民の方・団体・企業の方は、プロフィールのリンクからCiDAOへご登録ください（無料）。\n\n#印西市 #イベント情報 #CiDAO #印西`
     }
     return `${lead}${prefix}\n${body}\n\n▶ ${link}\n\nCBIの活動に協力してくださる印西市民の方・団体・企業の方は、CiDAOへご登録ください（無料）\n${withUtm('/login', medium, 'event_announce')}\n${tagLine}`
+  }
+  // Instagram はキャプション内の URL を押せないため、プロフィールのリンクへ誘導する
+  if (target.target_type === 'org' && medium === 'instagram') {
+    return `${prefix}\n${body}\n\nくわしくは、プロフィールのリンクから CiDAO の「団体」へ。\n\n${tagLine} #印西 #CiDAO`
   }
   return `${prefix}\n${body}\n\n▶ ${link}\n${tagLine}`
 }

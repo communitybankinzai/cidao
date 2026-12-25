@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { orgSnsShareNote, orgSnsShareOnCreate, shouldAnnounceOrg, orgSnsAutoApprove } from '../org-sns-share'
+import { orgCardIntro, orgMediaToCreate, orgSnsShareNote, orgSnsShareOnCreate, shouldAnnounceOrg, orgSnsAutoApprove } from '../org-sns-share'
+import { generateSnsContent } from '../sns-template'
+
 
 describe('orgSnsShareOnCreate', () => {
   it('会員が登録したときは、チェックの値をそのまま保存する', () => {
@@ -36,6 +38,37 @@ describe('orgSnsShareNote', () => {
     expect(orgSnsShareNote(null).text).toContain('団体の依頼ではありません')
     expect(orgSnsShareNote(undefined).text).toContain('団体の依頼ではありません')
     expect(orgSnsShareNote(false).tone).toBe('warn')
+  })
+})
+
+describe('団体の告知を出す先', () => {
+  it('初めての団体は Threads・Facebook・Instagram の3つ', () => {
+    expect(orgMediaToCreate([])).toEqual(['threads', 'facebook', 'instagram'])
+  })
+  it('すでに出した（出す予定の）SNS には作らず、残りだけを作る', () => {
+    expect(orgMediaToCreate([{ medium: 'threads' }])).toEqual(['facebook', 'instagram'])
+    expect(orgMediaToCreate([{ medium: 'threads' }, { medium: 'facebook' }, { medium: 'instagram' }])).toEqual([])
+  })
+  it('文面：Facebook はリンクつき、Instagram は URL を載せずプロフィールへ。紹介文は400字まで', () => {
+    const target = { target_type: 'org' as const, target_id: 'o1', title: '見本の会', body: `一行目\r\n${'あ'.repeat(200)}` }
+    const fb = generateSnsContent(target, 'facebook')
+    const ig = generateSnsContent(target, 'instagram')
+    expect(fb).toContain('/orgs/o1?utm_source=facebook&utm_campaign=org_announce')
+    expect(ig).not.toContain('http')
+    expect(ig).toContain('プロフィールのリンクから')
+    for (const t of [fb, ig]) {
+      expect(t).toContain('あ'.repeat(200))
+      expect(t).not.toContain('\r')
+    }
+    expect(generateSnsContent(target, 'threads').length).toBeLessThanOrEqual(500)
+  })
+  it('画像の紹介文：日本語の改行はつなげ、英単語の間は空ける。長いと「…」', () => {
+    expect(orgCardIntro('イベントを通して、\r\n交流の場をつくっています。\n\n次の段落')).toBe('イベントを通して、交流の場をつくっています。次の段落')
+    expect(orgCardIntro('Family\nCircle')).toBe('Family Circle')
+    expect(orgCardIntro('宿題支援\n\n分野: 子ども')).toBe('宿題支援 分野: 子ども')
+    expect(orgCardIntro('あ'.repeat(300))).toHaveLength(150)
+    expect(orgCardIntro('あ'.repeat(300)).endsWith('…')).toBe(true)
+    expect(orgCardIntro(null)).toBe('')
   })
 })
 

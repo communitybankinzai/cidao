@@ -36,3 +36,30 @@ export function orgSnsShareNote(snsShare: OrgSnsShare | undefined): { text: stri
   if (snsShare === false) return { text: '団体は紹介を希望していません', tone: 'warn' }
   return { text: '団体の依頼ではありません（団体に未確認）', tone: 'warn' }
 }
+
+/** 団体の告知を出す先（2026-12-25 事業主決定。それまでは Threads だけだった） */
+export const ORG_MEDIA = ['threads', 'facebook', 'instagram'] as const
+export type OrgMedium = (typeof ORG_MEDIA)[number]
+
+/**
+ * これから下書きを作る媒体。
+ * existing は、同じ団体の「未配信の下書き」と「直近30日に配信済み」の行。
+ * 媒体ごとに見るので、Threads にだけ出ている団体は、残りの媒体だけが対象になる。
+ */
+export function orgMediaToCreate(existing: Array<{ medium: string }>): OrgMedium[] {
+  const done = new Set(existing.map((r) => r.medium))
+  return ORG_MEDIA.filter((m) => !done.has(m))
+}
+
+/** 紹介カードの画像に載せる紹介文。改行をつなげ、長いときは切れたと分かるように「…」を付ける */
+export function orgCardIntro(description: string | null | undefined, max = 150): string {
+  // 英単語どうしの間と、句読点で終わらない段落の間は空白にし、ほかの日本語の行はそのままつなぐ
+  const text = (description ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/([A-Za-z0-9,.])[ \t]*\n+[ \t]*(?=[A-Za-z0-9])/g, '$1 ')
+    .replace(/([^\s。、！？!?])[ \t\u3000]*\n[ \t\u3000]*\n\s*/g, '$1 ')
+    .replace(/[ \t\u3000]*\n+[ \t\u3000]*/g, '')
+    .trim()
+  const chars = Array.from(text)
+  return chars.length <= max ? text : `${chars.slice(0, max - 1).join('')}…`
+}
