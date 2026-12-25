@@ -34,6 +34,7 @@ import {
   Vote,
 } from 'lucide-react'
 import { SYSTEM_MEMBER_IDS } from '@/lib/org-placeholder'
+import { jstDayKey, showsYearEnd } from '@/lib/year-end-clinics'
 
 const SITE_URL = 'https://cidao.vercel.app'
 
@@ -208,7 +209,7 @@ export default async function Home() {
           {/* 防災マップ（CBI サイト・2026-11-13）。事業主の指示で「ぐるめ」の後ろ（防災は主役ではない） */}
           <RoundLink href={DISASTER_MAP_URL} icon={ShieldAlert} label="防災" color="yellow" external track="bousai" />
           {/* 病院マップ（2026-11-23）。休日に病院を探して困る人のため */}
-          <RoundLink href="/hospitals" icon={Hospital} label="病院" color="teal" track="hospitals" />
+          <RoundLink href="/hospitals" icon={Hospital} label="病院" color="teal" track="hospitals" flag={showsYearEnd(jstDayKey(now)) ? '年末年始' : undefined} />
           {/* 印西バスマップ（2026-11-27 試作）。市内のバスを1枚の地図に。提案 c0ba6528 の試作 */}
           <RoundLink href="/bus" icon={Bus} label="バス" color="violet" track="bus" />
           {/* 暮らしの手続き案内（2026-12-06・事業主決定C）。転入・子育て・助成・ごみの市の公式ページへの入口 */}

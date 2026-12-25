@@ -20,6 +20,7 @@ import {
   type HospitalDayKey,
 } from '@/lib/hospitals'
 import { HOSPITAL_HOURS_AS_OF, HOSPITAL_HOURS_DAYS } from '@/lib/hospital-hours'
+import { inYearEndTable, jstDayKey } from '@/lib/year-end-clinics'
 
 // 土曜午後・日曜・祝日の印を言葉にする（市の一覧の ●＝診療、▲＝要確認）
 function openLabels(h: Hospital): { text: string; sure: boolean }[] {
@@ -102,7 +103,11 @@ function popupHtml(list: Hospital[]): string {
 
 // 「きょう選んでおく曜日」は開いたときに1回決めるだけなので、変化の知らせは要らない
 const subscribeNever = () => () => {}
-const autoDayNow = (): HospitalDayKey | 'all' => autoHospitalDay(new Date())
+// 年末年始の表がある間は自動で選ばない（1/1 は祝日だが、ふだん祝日に開いている所も休みのことが多いため・2026-12-25）
+const autoDayNow = (): HospitalDayKey | 'all' => {
+  const now = new Date()
+  return inYearEndTable(jstDayKey(now)) ? 'all' : autoHospitalDay(now)
+}
 const autoDayOnServer = (): HospitalDayKey | 'all' => 'all'
 const AUTO_DAY_WORD: Record<HospitalDayKey, string> = { sun: '日曜', hol: '祝日', satPm: '土曜の午後' }
 

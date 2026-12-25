@@ -2,8 +2,10 @@ import { PageShell } from '@/components/layout/PageShell'
 import { PageHeader } from '@/components/layout/PageHeader'
 import type { Metadata } from 'next'
 import { HospitalMap } from './_components/HospitalMap'
+import { YearEndCaution, YearEndClinics, YearEndJump } from './_components/YearEndClinics'
 import { HOSPITALS, HOSPITALS_AS_OF, HOSPITALS_CITY_URL, HOSPITALS_EMERGENCY_URL, HOSPITALS_MHLW_URL } from '@/lib/hospitals'
 import { HOSPITAL_HOURS_AS_OF } from '@/lib/hospital-hours'
+import { jstDayKey } from '@/lib/year-end-clinics'
 
 // 病院マップ（2026-11-23）。休日に病院を探して困っている人を見かけた、という声から作った。
 // 印西市には「今日の当番医」の表が無く、市の案内は「先に電話」。そこで、上に電話の案内を固定し、下に医療機関の地図と一覧を置く。
@@ -58,6 +60,8 @@ const VISIT: Call[] = [
 export default function HospitalsPage() {
   const cityCount = HOSPITALS.filter((h) => !h.natOnly).length
   const dentalCount = HOSPITALS.filter((h) => h.kind === '歯科').length
+  // 年末年始の案内（2027/1/11 まで・期間を過ぎると自動で消える）
+  const today = jstDayKey(new Date())
   return (
     <PageShell feature="help">
       <PageHeader
@@ -67,6 +71,8 @@ export default function HospitalsPage() {
         compact
         summary="印西市の病院・診療所・歯科を、地図と一覧でさがせます。休日や夜に具合が悪くなったときは、下の電話の案内を先に見てください。"
       />
+
+      <YearEndJump serverToday={today} />
 
       <section aria-labelledby="hospitals-emergency" className="space-y-3 rounded-lg border-2 border-rose-300 bg-rose-50 p-4 dark:border-rose-800 dark:bg-rose-950">
         <h2 id="hospitals-emergency" className="text-lg font-bold text-rose-900 dark:text-rose-100">
@@ -97,6 +103,8 @@ export default function HospitalsPage() {
         </p>
       </section>
 
+      <YearEndClinics serverToday={today} />
+
       <section aria-labelledby="hospitals-map" className="space-y-3">
         <h2 id="hospitals-map" className="text-lg font-bold text-slate-900 dark:text-slate-100">
           地図と一覧でさがす（医科{HOSPITALS.length - dentalCount}件・歯科{dentalCount}件）
@@ -104,6 +112,7 @@ export default function HospitalsPage() {
         <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
           「土曜午後も診療」「日曜も診療」「祝日も診療」の印は、市の一覧（{HOSPITALS_AS_OF}現在）のとおりに付けています。「要確認」は、日や週によって違う所です。各院の「🕘 診療時間」は、国の「医療情報ネット」（{HOSPITAL_HOURS_AS_OF}時点）の時間です。時間や診療日は急に変わることがあるので、受診の前に、必ず電話か公式サイトで確かめてください。
         </p>
+        <YearEndCaution serverToday={today} />
         <HospitalMap />
       </section>
 

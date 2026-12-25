@@ -301,11 +301,14 @@ export function RoundLink({
   color,
   external = false,
   track,
+  flag,
 }: {
   href: string
   icon: LucideIcon
   label: string
   color: RoundColor
+  /** 期間限定の案内があるときの短い札（丸の上に重ねる。ボタンの大きさは変えない） */
+  flag?: string
   /** CiDAO の外のページ。新しいタブで開き、ラベルに小さな矢印を付ける */
   external?: boolean
   /** 押された回数を数えるときの名前（英数字）。/go/<名前> として閲覧数の表に入る（HomeTileEffects が送る） */
@@ -317,8 +320,11 @@ export function RoundLink({
   const inner = (
     <>
       {/* 丸は 56px → 48px（2026-11-25・最初の画面に全部入れるため）。名前の文字は13pxのまま */}
-      <span className={`cidao-round-disc flex size-12 items-center justify-center rounded-full ${ROUND_DISC_BASE} ${c.disc}`}>
+      <span className={`cidao-round-disc relative flex size-12 items-center justify-center rounded-full ${ROUND_DISC_BASE} ${c.disc}`}>
         <Icon aria-hidden className={`size-6 ${c.icon}`} strokeWidth={1.75} />
+        {flag ? (
+          <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-rose-700 px-1.5 text-[11px] font-bold leading-4 text-white">{flag}</span>
+        ) : null}
       </span>
       <span className="inline-flex items-center gap-0.5 text-[13px] font-semibold leading-tight text-slate-800 dark:text-slate-100">
         {label}
