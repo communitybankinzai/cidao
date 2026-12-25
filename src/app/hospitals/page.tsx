@@ -2,7 +2,7 @@ import { PageShell } from '@/components/layout/PageShell'
 import { PageHeader } from '@/components/layout/PageHeader'
 import type { Metadata } from 'next'
 import { HospitalMap } from './_components/HospitalMap'
-import { YearEndCaution, YearEndClinics, YearEndJump } from './_components/YearEndClinics'
+import { EMERGENCY_DETAILS_ID } from './_components/emergency-id'
 import { HOSPITALS, HOSPITALS_AS_OF, HOSPITALS_CITY_URL, HOSPITALS_EMERGENCY_URL, HOSPITALS_MHLW_URL } from '@/lib/hospitals'
 import { HOSPITAL_HOURS_AS_OF } from '@/lib/hospital-hours'
 import { jstDayKey } from '@/lib/year-end-clinics'
@@ -33,6 +33,13 @@ function CallButton({ c, strong }: { c: Call; strong?: boolean }) {
     </a>
   )
 }
+
+/** 上に1行で出す3つ */
+const QUICK: Call[] = [
+  { label: '命にかかわる', tel: '119', show: '119' },
+  { label: '大人の相談', tel: '#7119', show: '#7119' },
+  { label: '子どもの相談', tel: '#8000', show: '#8000' },
+]
 
 const ASK: Call[] = [
   { label: '大人の急な病気・けがの相談', tel: '#7119', show: '#7119', note: '毎日24時間。看護師が相談にのります。つながらない電話からは 043-216-3668' },
@@ -69,51 +76,66 @@ export default function HospitalsPage() {
         title="病院マップ（印西市）"
         back={{ href: '/', label: 'ホーム' }}
         compact
-        summary="印西市の病院・診療所・歯科を、地図と一覧でさがせます。休日や夜に具合が悪くなったときは、下の電話の案内を先に見てください。"
+        summary="病院・診療所・歯科を、地図と一覧でさがせます。"
       />
 
-      <YearEndJump serverToday={today} />
-
-      <section aria-labelledby="hospitals-emergency" className="space-y-3 rounded-lg border-2 border-rose-300 bg-rose-50 p-4 dark:border-rose-800 dark:bg-rose-950">
-        <h2 id="hospitals-emergency" className="text-lg font-bold text-rose-900 dark:text-rose-100">
-          休日・夜間に具合が悪くなったら（先に電話）
+      {/* 電話の案内は、いちばん使う3つだけを1行で出し、ほかはたたむ（2026-12-25 事業主の指摘「マップになかなかたどり着かない」） */}
+      <section aria-labelledby="hospitals-emergency" className="space-y-2 rounded-lg border-2 border-rose-300 bg-rose-50 p-3 dark:border-rose-800 dark:bg-rose-950">
+        <h2 id="hospitals-emergency" className="text-sm font-bold text-rose-900 dark:text-rose-100">
+          急に具合が悪くなったら、先に電話
         </h2>
-        <p className="text-sm leading-relaxed text-rose-900 dark:text-rose-100">
-          印西市には「今日の当番の病院」の表はありません。休日・夜間は、行く前に電話で確かめる決まりになっています。ボタンを押すと電話がかかります。
-        </p>
-        <CallButton strong c={{ label: '意識がない・息が苦しい・強い胸の痛みなど、命にかかわるとき', tel: '119', show: '119', note: '迷わず救急車を' }} />
-        <h3 className="pt-1 text-sm font-bold text-slate-800 dark:text-slate-100">行くかどうか迷ったら、電話で相談</h3>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {ASK.map((c) => (
-            <CallButton key={c.tel} c={c} />
+        <div className="grid grid-cols-3 gap-2">
+          {QUICK.map((c) => (
+            <a
+              key={c.tel}
+              href={`tel:${encodeURIComponent(c.tel)}`}
+              className={`flex min-h-14 flex-col items-center justify-center rounded-lg px-1 text-center ${
+                c.tel === '119' ? 'bg-rose-600 text-white hover:bg-rose-700' : 'border border-slate-300 bg-white text-slate-900 hover:border-sky-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100'
+              }`}
+            >
+              <span className={`text-lg font-bold leading-tight tabular-nums ${c.tel === '119' ? '' : 'text-sky-700 dark:text-sky-300'}`}>{c.show}</span>
+              <span className="text-xs font-semibold leading-tight">{c.label}</span>
+            </a>
           ))}
         </div>
-        <h3 className="pt-1 text-sm font-bold text-slate-800 dark:text-slate-100">休日・夜間に診てもらう</h3>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {VISIT.map((c) => (
-            <CallButton key={c.tel} c={c} />
-          ))}
-        </div>
-        <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-          出典：印西市
-          <a href={HOSPITALS_EMERGENCY_URL} target="_blank" rel="noopener noreferrer" className="mx-1 text-blue-600 hover:underline">
-            「急病のときには」
-          </a>
-          （2026年7月31日更新）を、2026年11月23日に確かめました。受付の時間は変わることがあります。行くときは健康保険証などを持っていってください。
-        </p>
+        <details id={EMERGENCY_DETAILS_ID} className="group scroll-mt-4">
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between text-sm font-bold text-rose-900 dark:text-rose-100">
+            休日・夜間に診てもらう所と、受付時間
+            <span aria-hidden className="text-lg transition group-open:rotate-45">＋</span>
+          </summary>
+          <div className="space-y-3">
+            <p className="text-sm leading-relaxed text-rose-900 dark:text-rose-100">
+              印西市には「今日の当番の病院」の表はありません。休日・夜間は、行く前に電話で確かめる決まりになっています。ボタンを押すと電話がかかります。
+            </p>
+            <CallButton strong c={{ label: '意識がない・息が苦しい・強い胸の痛みなど、命にかかわるとき', tel: '119', show: '119', note: '迷わず救急車を' }} />
+            <h3 className="pt-1 text-sm font-bold text-slate-800 dark:text-slate-100">行くかどうか迷ったら、電話で相談</h3>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {ASK.map((c) => (
+                <CallButton key={c.tel} c={c} />
+              ))}
+            </div>
+            <h3 className="pt-1 text-sm font-bold text-slate-800 dark:text-slate-100">休日・夜間に診てもらう</h3>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {VISIT.map((c) => (
+                <CallButton key={c.tel} c={c} />
+              ))}
+            </div>
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              出典：印西市
+              <a href={HOSPITALS_EMERGENCY_URL} target="_blank" rel="noopener noreferrer" className="mx-1 text-blue-600 hover:underline">
+                「急病のときには」
+              </a>
+              （2026年7月31日更新）を、2026年11月23日に確かめました。受付の時間は変わることがあります。行くときは健康保険証などを持っていってください。
+            </p>
+          </div>
+        </details>
       </section>
-
-      <YearEndClinics serverToday={today} />
 
       <section aria-labelledby="hospitals-map" className="space-y-3">
         <h2 id="hospitals-map" className="text-lg font-bold text-slate-900 dark:text-slate-100">
-          地図と一覧でさがす（医科{HOSPITALS.length - dentalCount}件・歯科{dentalCount}件）
+          地図でさがす
         </h2>
-        <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-          「土曜午後も診療」「日曜も診療」「祝日も診療」の印は、市の一覧（{HOSPITALS_AS_OF}現在）のとおりに付けています。「要確認」は、日や週によって違う所です。各院の「🕘 診療時間」は、国の「医療情報ネット」（{HOSPITAL_HOURS_AS_OF}時点）の時間です。時間や診療日は急に変わることがあるので、受診の前に、必ず電話か公式サイトで確かめてください。
-        </p>
-        <YearEndCaution serverToday={today} />
-        <HospitalMap />
+        <HospitalMap serverToday={today} />
       </section>
 
       <section aria-labelledby="hospitals-source" className="space-y-2 rounded-lg border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
@@ -121,6 +143,12 @@ export default function HospitalsPage() {
           このページのもとの資料
         </h2>
         <ul className="list-disc space-y-1 pl-5">
+          <li>
+            載せている件数：医科{HOSPITALS.length - dentalCount}件・歯科{dentalCount}件
+          </li>
+          <li>
+            印の見かた：「土曜午後も診療」「日曜も診療」「祝日も診療」の印は、市の一覧（{HOSPITALS_AS_OF}現在）のとおりに付けています。「要確認」は、日や週によって違う所です。各院の「🕘 診療時間」は、国の「医療情報ネット」（{HOSPITAL_HOURS_AS_OF}時点）の時間です。時間や診療日は急に変わることがあるので、受診の前に、必ず電話か公式サイトで確かめてください。
+          </li>
           <li>
             名前・電話・所在地・診療科と、土曜午後・日曜・祝日の印（{cityCount}件）：印西市
             <a href={HOSPITALS_CITY_URL} target="_blank" rel="noopener noreferrer" className="mx-1 text-blue-600 hover:underline">

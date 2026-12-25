@@ -20,7 +20,18 @@ import {
   type HospitalDayKey,
 } from '@/lib/hospitals'
 import { HOSPITAL_HOURS_AS_OF, HOSPITAL_HOURS_DAYS } from '@/lib/hospital-hours'
-import { inYearEndTable, jstDayKey } from '@/lib/year-end-clinics'
+import {
+  YEAR_END_AS_OF,
+  YEAR_END_LINKS,
+  YEAR_END_SLOT_LABEL,
+  inYearEndTable,
+  jstDayKey,
+  showsYearEnd,
+  yearEndClinicsOn,
+  yearEndDaysFrom,
+  type YearEndClinic,
+} from '@/lib/year-end-clinics'
+import { FeverGuide, YearEndDayNotes } from './YearEndClinics'
 
 // 土曜午後・日曜・祝日の印を言葉にする（市の一覧の ●＝診療、▲＝要確認）
 function openLabels(h: Hospital): { text: string; sure: boolean }[] {
@@ -86,14 +97,19 @@ function placeKey(h: Hospital): string {
 }
 
 // ピンを押したときの吹き出し（同じ場所の医療機関を全部並べる）
-function popupHtml(list: Hospital[]): string {
+function popupHtml(list: Hospital[], yearEnd: Map<string, YearEndClinic> | null, usual: boolean): string {
   const rows = list.map((h) => {
-    const tel = h.tel
-      ? `<a href="${telHref(h.tel)}" style="display:inline-block;margin-top:4px;padding:6px 10px;border-radius:8px;background:#0369a1;color:#fff;font-weight:700;text-decoration:none">📞 ${esc(h.tel)}</a>`
+    const ye = yearEnd?.get(h.id)
+    const telNo = ye?.tel || h.tel
+    const tel = telNo
+      ? `<a href="${telHref(telNo)}" style="display:inline-block;margin-top:4px;padding:6px 10px;border-radius:8px;background:#0369a1;color:#fff;font-weight:700;text-decoration:none">📞 ${esc(telNo)}</a>`
       : ''
     const site = h.url ? `<a href="${esc(h.url)}" target="_blank" rel="noopener noreferrer" style="margin-left:8px">公式サイト</a>` : ''
     const ol = openLabels(h)
-    const open = ol.length ? `<div style="font-size:11px;color:#0f766e;margin-top:2px">${esc(ol.map((x) => x.text).join('・'))}（行く前に電話で確認）</div>` : ''
+    // 年末年始の日にちを選んでいるときは、その日の午前・午後と備考だけを出す（ふだんの曜日の印と混ぜない）
+    const open = ye
+      ? `<div style="font-size:13px;font-weight:700;color:#065f46;margin-top:2px">${esc(YEAR_END_SLOT_LABEL[ye.slot])}に診療${ye.note ? `（${esc(ye.note)}）` : ''}</div>`
+      : ol.length ? `<div style="font-size:11px;color:#0f766e;margin-top:2px">${usual ? 'ふだん：' : ''}${esc(ol.map((x) => x.text).join('・'))}（行く前に電話で確認）</div>` : ''
     return `<div style="padding:6px 0;border-top:1px solid #e2e8f0"><div style="font-weight:700;font-size:14px">${esc(h.name)}</div><div style="font-size:12px;color:#475569">${esc(h.dept.join('、'))}</div>${open}<div>${tel}${site}</div></div>`
   })
   const head = list[0]
@@ -103,17 +119,14 @@ function popupHtml(list: Hospital[]): string {
 
 // 「きょう選んでおく曜日」は開いたときに1回決めるだけなので、変化の知らせは要らない
 const subscribeNever = () => () => {}
-// 年末年始の表がある間は自動で選ばない（1/1 は祝日だが、ふだん祝日に開いている所も休みのことが多いため・2026-12-25）
-const autoDayNow = (): HospitalDayKey | 'all' => {
-  const now = new Date()
-  return inYearEndTable(jstDayKey(now)) ? 'all' : autoHospitalDay(now)
-}
+const autoDayNow = (): HospitalDayKey | 'all' => autoHospitalDay(new Date())
+const todayNow = () => jstDayKey(new Date())
 const autoDayOnServer = (): HospitalDayKey | 'all' => 'all'
 const AUTO_DAY_WORD: Record<HospitalDayKey, string> = { sun: '日曜', hol: '祝日', satPm: '土曜の午後' }
 
 // 診療時間（2026-12-07 事業主決定A）。国のデータの時点と「行く前に確かめて」を必ず添える。
 // 診療科で時間割が違う所は、組ごとに出す（多い所は3組まで。探している診療科の組を先に）
-function HoursBlock({ h, word }: { h: Hospital; word: string }) {
+function HoursBlock({ h, word, usual }: { h: Hospital; word: string; usual: boolean }) {
   const groups = hospitalHoursFor(h, word)
   if (groups.length === 0) {
     return <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">診療時間は国のデータにありません。電話か公式サイトで確かめてください。</p>
@@ -121,7 +134,7 @@ function HoursBlock({ h, word }: { h: Hospital; word: string }) {
   const shownGroups = groups.slice(0, 3)
   return (
     <details className="mt-1 rounded-md bg-slate-50 px-2 py-1 dark:bg-slate-800/60">
-      <summary className="cursor-pointer text-sm font-medium text-slate-700 dark:text-slate-200">🕘 診療時間（{HOSPITAL_HOURS_AS_OF}時点）</summary>
+      <summary className="cursor-pointer text-sm font-medium text-slate-700 dark:text-slate-200">🕘 {usual ? 'ふだんの' : ''}診療時間（{HOSPITAL_HOURS_AS_OF}時点）</summary>
       <div className="mt-1 space-y-2">
         {shownGroups.map((g) => (
           <div key={g.d.join('・')}>
@@ -151,10 +164,44 @@ function HoursBlock({ h, word }: { h: Hospital; word: string }) {
   )
 }
 
-export function HospitalMap() {
+/** 一覧の中の、選んだ日の午前・午後と備考 */
+function YearEndLine({ c }: { c?: YearEndClinic }) {
+  if (!c) return null
+  return (
+    <p className="mt-1 text-sm leading-relaxed text-slate-700 dark:text-slate-200">
+      <span className="mr-2 inline-block rounded bg-emerald-100 px-1.5 font-bold text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100">{YEAR_END_SLOT_LABEL[c.slot]}</span>
+      {c.note ? <span className="font-semibold text-amber-800 dark:text-amber-200">{c.note}</span> : null}
+      {YEAR_END_LINKS[c.h.id] ? (
+        <a href={YEAR_END_LINKS[c.h.id]} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-blue-600 underline dark:text-blue-400">
+          年末年始の診療時間（公式サイト）
+        </a>
+      ) : null}
+    </p>
+  )
+}
+
+const chip = (active: boolean) =>
+  `min-h-11 shrink-0 whitespace-nowrap rounded-full border px-3.5 text-sm font-medium transition sm:min-h-10 ${
+    active
+      ? 'border-sky-700 bg-sky-700 text-white'
+      : 'border-slate-300 bg-white text-slate-700 hover:border-sky-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+  }`
+
+// 絞り込みの1行。スマホでは横に動かして選ぶ（折り返すと地図が下へ押し出されるため・2026-12-25 事業主の指摘「マップになかなかたどり着かない」）。
+// 画面の端まで伸ばして、右のボタンが途中で切れて見えるようにし、続きがあると分かるようにする。広い画面では折り返す
+function ChipRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div role="group" aria-label={label} className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+      {children}
+    </div>
+  )
+}
+
+export function HospitalMap({ serverToday }: { serverToday: string }) {
   const [filter, setFilter] = useState<string>('all')
   // 診療科を言葉で探す（2026-12-07 事業主決定A）。ボタンとは片方だけ使う（入力したらボタンは「すべて」、ボタンを押したら入力は空に）
   const [word, setWord] = useState('')
+  const [wordOpen, setWordOpen] = useState(false)
   const [mapError, setMapError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
   const mapEl = useRef<HTMLDivElement>(null)
@@ -167,11 +214,22 @@ export function HospitalMap() {
   const [pickedDay, setDay] = useState<HospitalDayKey | 'all' | null>(null)
   const day = pickedDay ?? autoDay
 
+  // 年末年始（2027/1/11 まで）は、曜日の代わりに日にちで選ぶ。表のある日に開いたら、その日を選んだ状態で始める
+  const today = useSyncExternalStore(subscribeNever, todayNow, () => serverToday)
+  const yearEnd = showsYearEnd(today)
+  const [pickedDate, setPickedDate] = useState<string | null>(null)
+  const wanted = pickedDate ?? (inYearEndTable(today) ? today : 'all')
+  const dateKey = yearEnd && wanted !== 'all' && wanted >= today ? wanted : null
+  const dates = yearEnd ? yearEndDaysFrom(today) : []
+  const date = dates.find((d) => d.key === dateKey) ?? null
+  const yearEndMap = useMemo(() => (dateKey ? new Map(yearEndClinicsOn(dateKey).map((c) => [c.h.id, c])) : null), [dateKey])
+
   const shown = useMemo(() => {
-    const byDept = HOSPITALS.filter((h) => (filter === 'all' || matchesHospitalFilter(h, filter)) && matchesHospitalDept(h, word))
-    if (day === 'all') return byDept
+    const base = yearEndMap ? [...yearEndMap.values()].map((c) => c.h) : HOSPITALS
+    const byDept = base.filter((h) => (filter === 'all' || matchesHospitalFilter(h, filter)) && matchesHospitalDept(h, word))
+    if (yearEnd || day === 'all') return byDept
     return sortHospitalsForDay(byDept.filter((h) => matchesHospitalDay(h, day)), day)
-  }, [filter, day, word])
+  }, [filter, day, word, yearEnd, yearEndMap])
 
   // 地図を作る（一度だけ）
   useEffect(() => {
@@ -219,11 +277,13 @@ export function HospitalMap() {
       const c: [number, number] = [list[0].lat, list[0].lon]
       pts.push(c)
       const title = list.length > 1 ? `${list[0].name} ほか${list.length - 1}件` : list[0].name
-      r.markers.set(k, r.L.marker(c, { title, alt: title }).addTo(r.map).bindPopup(popupHtml(list), { maxWidth: 280 }))
+      r.markers.set(k, r.L.marker(c, { title, alt: title }).addTo(r.map).bindPopup(popupHtml(list, yearEndMap, yearEnd), { maxWidth: 280 }))
     })
     if (pts.length > 1) r.map.fitBounds(pts, { padding: [24, 24], maxZoom: 15 })
     else if (pts.length === 1) r.map.setView(pts[0], 15)
-  }, [shown, ready])
+  }, [shown, ready, yearEndMap, yearEnd])
+
+  const telOf = (h: Hospital) => yearEndMap?.get(h.id)?.tel || h.tel
 
   function showOnMap(h: Hospital) {
     const r = ref.current
@@ -233,47 +293,60 @@ export function HospitalMap() {
     mapEl.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
 
-  // 絞り込みのボタンには data-instant="true" を付ける（ButtonFeedback が押したボタンを6秒間「処理中」にして、続けて選べなくなるのを防ぐ）
-  const btn = (active: boolean) =>
-    `min-h-10 rounded-full border px-3 text-sm font-medium transition ${
-      active
-        ? 'border-sky-600 bg-sky-600 text-white'
-        : 'border-slate-300 bg-white text-slate-700 hover:border-sky-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
-    }`
+  const pickFilter = (key: string) => {
+    setFilter(key)
+    setWord('')
+    setWordOpen(false)
+  }
 
+  // 絞り込みのボタンには data-instant="true" を付ける（ButtonFeedback が押したボタンを6秒間「処理中」にして、続けて選べなくなるのを防ぐ）
   return (
-    <div className="space-y-4">
-      <div className="space-y-1.5">
-        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">診療科</p>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="診療科でしぼる">
-          <button
-            data-instant="true"
-            type="button"
-            className={btn(filter === 'all' && !word)}
-            aria-pressed={filter === 'all' && !word}
-            onClick={() => {
-              setFilter('all')
-              setWord('')
-            }}
-          >
-            すべて
+    <div className="space-y-3">
+      {yearEnd ? <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">年末年始は、日にちを選ぶと開いている所だけ出ます。</p> : null}
+      {yearEnd ? (
+        <ChipRow label="年末年始の日にちでしぼる">
+          <button data-instant="true" type="button" className={chip(!date)} aria-pressed={!date} onClick={() => setPickedDate('all')}>
+            全部の日
           </button>
-          {HOSPITAL_FILTERS.map((f) => (
-            <button
-              data-instant="true"
-              key={f.key}
-              type="button"
-              className={btn(filter === f.key)}
-              aria-pressed={filter === f.key}
-              onClick={() => {
-                setFilter(f.key)
-                setWord('')
-              }}
-            >
-              {f.label}
+          {dates.map((d) => {
+            const active = d.key === dateKey
+            return (
+              <button data-instant="true" key={d.key} type="button" className={chip(active)} aria-pressed={active} onClick={() => setPickedDate(d.key)}>
+                <span className={`tabular-nums ${d.red && !active ? 'text-rose-700 dark:text-rose-300' : ''}`}>
+                  {d.key === today ? 'きょう ' : ''}
+                  {d.label}（{d.dow}）
+                </span>
+              </button>
+            )
+          })}
+        </ChipRow>
+      ) : (
+        <ChipRow label="曜日でしぼる">
+          <button data-instant="true" type="button" className={chip(day === 'all')} aria-pressed={day === 'all'} onClick={() => setDay('all')}>
+            全部の曜日
+          </button>
+          {HOSPITAL_DAY_FILTERS.map((d) => (
+            <button data-instant="true" key={d.key} type="button" className={chip(day === d.key)} aria-pressed={day === d.key} onClick={() => setDay(d.key)}>
+              {d.label}
             </button>
           ))}
-        </div>
+        </ChipRow>
+      )}
+
+      <ChipRow label="診療科でしぼる">
+        <button data-instant="true" type="button" className={chip(filter === 'all' && !word)} aria-pressed={filter === 'all' && !word} onClick={() => pickFilter('all')}>
+          全部の科
+        </button>
+        {HOSPITAL_FILTERS.map((f) => (
+          <button data-instant="true" key={f.key} type="button" className={chip(filter === f.key)} aria-pressed={filter === f.key} onClick={() => pickFilter(f.key)}>
+            {f.label}
+          </button>
+        ))}
+        <button data-instant="true" type="button" className={chip(Boolean(word))} aria-expanded={wordOpen} onClick={() => setWordOpen((v) => !v)}>
+          ほかの科を名前で
+        </button>
+      </ChipRow>
+      {wordOpen || word ? (
         <label className="block">
           <span className="sr-only">診療科の名前で探す</span>
           <input
@@ -281,50 +354,39 @@ export function HospitalMap() {
             value={word}
             onChange={(e) => {
               setWord(e.target.value)
+              setWordOpen(true)
               if (filter !== 'all') setFilter('all')
             }}
-            placeholder="ボタンに無い科は名前で（例：形成外科・美容皮膚科・アレルギー科）"
-            className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+            placeholder="例：形成外科・美容皮膚科・アレルギー科"
+            className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base dark:border-slate-700 dark:bg-slate-900"
           />
         </label>
-      </div>
-
-      <div className="space-y-1.5">
-        <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">曜日（診療科と組み合わせて選べます）</p>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="曜日でしぼる">
-          <button data-instant="true" type="button" className={btn(day === 'all')} aria-pressed={day === 'all'} onClick={() => setDay('all')}>
-            すべて
-          </button>
-          {HOSPITAL_DAY_FILTERS.map((d) => (
-            <button data-instant="true" key={d.key} type="button" className={btn(day === d.key)} aria-pressed={day === d.key} onClick={() => setDay(d.key)}>
-              {d.label}
-            </button>
-          ))}
-        </div>
-        {day !== 'all' && pickedDay === null ? (
-          <p className="text-xs font-semibold leading-relaxed text-sky-800 dark:text-sky-200">
-            きょうは{AUTO_DAY_WORD[day]}なので、「{HOSPITAL_DAY_FILTERS.find((d) => d.key === day)?.label}」を選んであります。全部を見るときは「すべて」を押してください。
-          </p>
-        ) : null}
-        {day !== 'all' ? (
-          <p className="text-xs leading-relaxed text-amber-800 dark:text-amber-200">
-            市の一覧（{HOSPITALS_AS_OF}現在）で印のある所です。「診療」の所を上に、「要確認」の所を下に並べています。診療日は変わることがあるので、行く前に電話で確かめてください。
-          </p>
-        ) : null}
-      </div>
+      ) : null}
 
       <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
-        <div ref={mapEl} className="h-[420px] w-full bg-slate-100 dark:bg-slate-900" aria-label="医療機関の地図" />
+        <div ref={mapEl} className="h-[340px] w-full sm:h-[420px] bg-slate-100 dark:bg-slate-900" aria-label="医療機関の地図" />
       </div>
       {mapError ? <p className="text-sm text-amber-700 dark:text-amber-300">{mapError}</p> : null}
-      <p className="text-xs text-slate-500 dark:text-slate-400">
-        ピンを押すと、名前・診療科・電話が出ます。同じ建物の医療機関は1つのピンにまとめています。地図は指2本（パソコンは＋−のボタン）で大きくできます。
-      </p>
-
-      <p className="text-sm font-semibold text-slate-700 dark:text-slate-200" aria-live="polite">
-        {shown.length}件
-      </p>
-      {shown.length === 0 ? (
+      <div className="space-y-1">
+        <p className="text-base font-bold text-slate-900 dark:text-slate-100" aria-live="polite">
+          {date ? `${date.label}（${date.dow}）に診療：` : ''}
+          {shown.length}件
+        </p>
+        <p className="text-sm font-semibold leading-relaxed text-amber-800 dark:text-amber-200">行く前に、必ず電話で確かめてください。</p>
+        <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          {date
+            ? `市の年末年始の診療予定（医科・${YEAR_END_AS_OF}現在）で、一般外来のある所です。歯科と、病院の救急外来は入っていません。`
+            : yearEnd
+              ? '「日曜」「祝日」の印と診療時間は、ふだんのものです。1/11までは、地図の上の日にちを選んで見てください。'
+              : day !== 'all'
+                ? `市の一覧（${HOSPITALS_AS_OF}現在）で印のある所です。「診療」の所を上に、「要確認」の所を下に並べています。`
+                : ''}
+          {!yearEnd && day !== 'all' && pickedDay === null ? `きょうは${AUTO_DAY_WORD[day]}なので、先に選んであります。` : ''}
+        </p>
+      </div>
+      {date ? <YearEndDayNotes dateKey={date.key} filter={filter} empty={shown.length === 0} /> : null}
+      {yearEnd ? <FeverGuide filter={filter} onPick={pickFilter} hasDate={Boolean(date)} /> : null}
+      {shown.length === 0 && !date ? (
         <p className="rounded-lg border border-slate-200 bg-white p-3 text-sm leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
           この組み合わせに当てはまる医療機関は、市の一覧にはありません。曜日か診療科を「すべて」に戻すか、診療科の名前を短くして（例：「形成」）探すか、上の電話の案内をお使いください。
         </p>
@@ -338,8 +400,10 @@ export function HospitalMap() {
               {h.kind === '歯科' ? <span className="ml-2 rounded bg-teal-100 px-1.5 py-0.5 text-xs font-medium text-teal-700 dark:bg-teal-900 dark:text-teal-200">歯科</span> : null}
             </p>
             <p className="mt-0.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">{h.dept.join('、')}</p>
-            {openLabels(h).length ? (
+            <YearEndLine c={yearEndMap?.get(h.id)} />
+            {!yearEndMap && openLabels(h).length ? (
               <p className="mt-1 flex flex-wrap gap-1">
+                {yearEnd ? <span className="text-xs leading-5 text-slate-600 dark:text-slate-300">ふだん：</span> : null}
                 {openLabels(h).map((x) => (
                   <span
                     key={x.text}
@@ -352,15 +416,15 @@ export function HospitalMap() {
                 ))}
               </p>
             ) : null}
-            <HoursBlock h={h} word={word} />
+            <HoursBlock h={h} word={word} usual={yearEnd} />
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               {h.addr}
               {h.bld ? `（${h.bld}）` : ''}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              {h.tel ? (
-                <a href={telHref(h.tel)} className="inline-flex min-h-10 items-center rounded-lg bg-sky-700 px-3 text-sm font-bold text-white hover:bg-sky-800">
-                  📞 {h.tel}
+              {telOf(h) ? (
+                <a href={telHref(telOf(h))} className="inline-flex min-h-10 items-center rounded-lg bg-sky-700 px-3 text-sm font-bold text-white hover:bg-sky-800">
+                  📞 {telOf(h)}
                 </a>
               ) : (
                 <span className="text-xs text-slate-500 dark:text-slate-400">電話番号は公式サイトでご確認ください</span>
