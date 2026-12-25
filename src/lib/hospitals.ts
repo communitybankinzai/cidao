@@ -273,6 +273,9 @@ export function matchesHospitalFilter(h: Hospital, key: string): boolean {
   if (h.kind === '歯科') return false
   // 「内科」は「心療内科」だけの所を除く（からだの内科を探す人のため）
   if (key === 'naika') return h.dept.some((d) => d.includes('内科') && !d.includes('心療内科'))
+  // 「外科・整形外科」は、その科そのものがある所だけ（形成外科のある皮膚科や、脳神経外科・乳腺外科だけの所が混ざらないように・2026-12-25 事業主の指摘）。
+  // 形成外科などは「ほかの科を名前で」で探せる
+  if (key === 'geka') return h.dept.some((d) => d.split('・').some((x) => x === '外科' || x === '整形外科'))
   return h.dept.some((d) => f.words.some((w) => d.includes(w)))
 }
 

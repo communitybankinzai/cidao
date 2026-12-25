@@ -5,6 +5,7 @@ import {
   HOSPITAL_FILTERS,
   HOSPITAL_OPEN_MARKS,
   matchesHospitalDay,
+  matchesHospitalDept,
   matchesHospitalFilter,
   sortHospitalsForDay,
   type HospitalDayKey,
@@ -61,5 +62,16 @@ describe('病院マップ：曜日の絞り込み', () => {
 
   it('診療科のボタンに、曜日のボタン（日曜・祝日に診療）は混ざっていない', () => {
     expect(HOSPITAL_FILTERS.some((f) => f.key === 'holiday')).toBe(false)
+  })
+})
+
+describe('「外科・整形外科」の絞り込み', () => {
+  const geka = HOSPITALS.filter((h) => matchesHospitalFilter(h, 'geka'))
+  it('外科か整形外科のある13件だけ。形成外科のある皮膚科などは混ざらない', () => {
+    expect(geka.map((h) => h.id)).toEqual(['h03', 'h09', 'h11', 'h15', 'h22', 'h26', 'h33', 'h40', 'h43', 'h48', 'h53', 'h55', 'h58'])
+  })
+  it('外した所も、診療科の名前で探せば出る', () => {
+    expect(HOSPITALS.filter((h) => matchesHospitalDept(h, '形成外科')).some((h) => h.id === 'h10')).toBe(true)
+    expect(HOSPITALS.filter((h) => matchesHospitalDept(h, '脳神経外科')).some((h) => h.id === 'h19')).toBe(true)
   })
 })
