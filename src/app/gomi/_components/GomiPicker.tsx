@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRight, TriangleAlert } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { GomiHomeTown, type GomiAccount } from './GomiHomeTown'
+import { GomiYearEnd } from './GomiYearEnd'
 import { CBI_NAVY } from '@/components/CbiBand'
 import {
   GOMI_APP_URL,
@@ -26,6 +27,7 @@ import {
   weekdayOf,
   type YMD,
 } from '@/lib/gomi'
+import { isGomiYearEndPeriod } from '@/lib/gomi-year-end'
 
 const STORE_KEY = 'cidao-gomi-town'
 
@@ -140,6 +142,8 @@ export function GomiPicker() {
         </select>
       </section>
 
+      {days && !area && isGomiYearEndPeriod(days.today) && <GomiYearEnd town="" today={days.today} />}
+
       <p className="flex gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
         <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
         <span>
@@ -153,7 +157,8 @@ export function GomiPicker() {
 
       {area && days && (
         <>
-          {isYearEndNoticeSeason(days.today) && (
+          {/* 日付の表（GomiYearEnd）を差し替えていない年だけ、市の予定表への案内を出す */}
+          {isYearEndNoticeSeason(days.today) && !isGomiYearEndPeriod(days.today) && (
             <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs leading-relaxed text-sky-900 dark:bg-sky-950/40 dark:text-sky-200">
               年末年始（12月31日〜1月3日）は収集がお休みです。年末の最後・年始の最初の収集日は、
               <a href={GOMI_YEAR_END_URL} target="_blank" rel="noopener noreferrer" className="underline">
@@ -193,6 +198,8 @@ export function GomiPicker() {
               )
             })}
           </div>
+
+          {isGomiYearEndPeriod(days.today) && <GomiYearEnd town={town} today={days.today} />}
 
           <section className="rounded-2xl bg-white p-4 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
             <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">{town}の収集曜日</h2>
