@@ -7,7 +7,7 @@ import FreefreeImagesUpload from './FreefreeImagesUpload'
 import FreefreeVideoInput from './FreefreeVideoInput'
 import FreefreeFlyerScan from './FreefreeFlyerScan'
 import FreefreeUrlScan, { type ScannedLink } from './FreefreeUrlScan'
-import { clampScannedEndDate, defaultEndDate, isValidEndDate, jstToday, maxEndDate } from '@/lib/freefree-dates'
+import { clampScannedEndDate, defaultEndDate, isValidEndDate, jstToday, maxEndDate, usableScannedStartDate } from '@/lib/freefree-dates'
 import { matchesSearch, normalizeForSearch } from '@/lib/search-normalize'
 
 const MAX_IMAGES = 3
@@ -149,7 +149,7 @@ export default function NewFreefreeForm({
     setEndDate(r.date)
     setEndDateNote(
       r.clamped
-        ? `読み取った開催日（${ymd}）は3ヶ月より先のため、掲載終了日を上限の ${r.date} にしました`
+        ? `読み取った開催日（${ymd}）は3ヶ月より先のため、掲載終了日を上限の ${r.date} にし、「開催日」は空にしました。募集のお知らせなら、掲載終了日を申込の締切日に直してください`
         : `読み取った開催日に合わせて、掲載終了日を ${r.date} にしました`,
     )
   }
@@ -201,7 +201,7 @@ export default function NewFreefreeForm({
             setCouponEnabled(true)
           }
           applyScannedEndDate(d.event_end_date)
-          if (d.event_start_date) setStartDate(d.event_start_date)
+          if (d.event_start_date) setStartDate(usableScannedStartDate(d.event_start_date))
           // 出典として元ページも必ず残す（重複は除く）
           const found = [
             ...(d.links ?? []),
@@ -230,7 +230,7 @@ export default function NewFreefreeForm({
             setCouponEnabled(true)
           }
           applyScannedEndDate(d.event_end_date)
-          if (d.event_start_date) setStartDate(d.event_start_date)
+          if (d.event_start_date) setStartDate(usableScannedStartDate(d.event_start_date))
         }}
       />
       <div className="space-y-3 bg-white dark:bg-slate-900 border rounded-lg p-6">

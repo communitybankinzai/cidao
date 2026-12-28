@@ -74,6 +74,13 @@ export function isValidStartDate(start: string, end: string): boolean {
   return isRealDate(start) && start <= end
 }
 
+// AI が読み取った開催日（初日）のうち、開催日の欄に入れてよいもの。
+// 掲載できるのは3ヶ月先までなので、それより先の開催日を入れると「開催日が掲載終了日より後」で掲載できなくなる
+// （出店者募集など、締切は近いが開催は半年先のチラシ。2026-12-28）。その場合は空にする
+export function usableScannedStartDate(ymd: string | null | undefined, now = Date.now()): string {
+  return ymd && isValidStartDate(ymd, maxEndDate(now)) ? ymd : ''
+}
+
 // AI が読み取った開催最終日を、選べる範囲に収める。
 // 読み取れない・過去の日付なら null（初期値のまま）。上限より先なら上限に丸めて知らせる
 export function clampScannedEndDate(
