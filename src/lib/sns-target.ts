@@ -105,6 +105,7 @@ export async function fetchSnsTarget(
       category: data.category as string | null,
       location: data.location as string | null,
       poster_name,
+      poster_org_id: data.poster_type === 'org' ? String(data.poster_id) : null,
       // カウントダウン用（開催日は任意。掲載終了日は expires_at＝その日の 23:59:59 日本時間）
       event_start_date: (data.event_start_date as string | null) ?? null,
       end_date: data.expires_at ? jstYmdOf(String(data.expires_at)) : null,

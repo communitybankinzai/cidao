@@ -8,6 +8,7 @@ import FreefreeVideoInput from './FreefreeVideoInput'
 import FreefreeFlyerScan from './FreefreeFlyerScan'
 import FreefreeUrlScan, { type ScannedLink } from './FreefreeUrlScan'
 import { clampScannedEndDate, defaultEndDate, isValidEndDate, jstToday, maxEndDate, usableScannedStartDate } from '@/lib/freefree-dates'
+import { freefreeEndorsement } from '@/lib/freefree-endorsement'
 import { matchesSearch, normalizeForSearch } from '@/lib/search-normalize'
 
 const MAX_IMAGES = 3
@@ -533,15 +534,19 @@ export default function NewFreefreeForm({
                 className={inp}
               />
               <p className="mt-1 text-[11px] text-slate-500">
-                入力すると「CBIは、◯◯さんの地域での活動を応援しています。」という形でSNSに投稿されます。
                 空欄のままなら名前は出さず、活動そのものを紹介します。掲示板の詳細ページの表示は変わりません。
               </p>
             </L>
           </div>
         )}
-        {snsShare && needsOrg && (
+        {snsShare && hasUsableOrg && (
           <p className="pl-6 text-[11px] text-slate-500">
-            団体としての掲載のため、SNSでは団体名で紹介されます。
+            SNSではこの書き出しで紹介されます：
+            <span className="block mt-0.5 font-semibold text-slate-700 dark:text-slate-200" data-testid="sns-lead">
+              {needsOrg
+                ? freefreeEndorsement(visibleOrgs.find((o) => o.id === selectedOrgId)?.name, { posterOrgId: selectedOrgId })
+                : freefreeEndorsement(snsDisplayName)}
+            </span>
           </p>
         )}
       </div>

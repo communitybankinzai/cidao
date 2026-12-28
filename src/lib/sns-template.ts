@@ -5,6 +5,7 @@
 // LINE: メッセージ通常テキスト（リンク自動展開あり）
 
 import { daysBetweenYmd, jstToday } from '@/lib/freefree-dates'
+import { freefreeEndorsement } from '@/lib/freefree-endorsement'
 import { FOR_SHOPS_PATH, areaLabelFromLocation, gsiCreditLine, introOfBody } from '@/lib/freefree-import-core'
 
 const SITE_BASE = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://cidao.vercel.app'
@@ -23,6 +24,8 @@ export type SnsTarget = {
   // 個人・個人事業の掲載者名は掲示板の詳細ページでも公開していないため、
   // SNS で新たに氏名を露出させないよう、ここには入れない（null のまま）。
   poster_name?: string | null
+  // freefree 用。団体掲載のときの団体 id。CBI 自身の掲載かどうかを名前に頼らず見分ける
+  poster_org_id?: string | null
   // proposal 用。議論・投票の締切（表示用）
   deadline?: string | null
   // freefree 用。カウントダウンに使う日本時間の日付（YYYY-MM-DD）。
@@ -102,17 +105,6 @@ function generateGourmetSnsContent(target: SnsTarget, medium: SnsMedium): string
 function truncate(s: string, max: number): string {
   if (s.length <= max) return s
   return s.slice(0, max - 1) + '…'
-}
-
-// 「CBIが応援している」ことを本文で明言する一文。
-// 団体名が判っているときだけ名指しで応援し、判らないときは活動そのものを主語にする。
-function freefreeEndorsement(posterName?: string | null, maxName = 40): string {
-  const name = posterName?.trim()
-  if (!name) return 'CBIは、印西で続けられているこの活動を応援しています。'
-  // CBI 自身の掲載（市の募集を代わりに知らせるときなど）で「CBIは、CBIさんを応援」とならないように（2026-12-28）
-  if (/^CBI(?![A-Za-z])/.test(name)) return 'CBIからのお知らせです。'
-  const honorific = /(さん|様|さま)$/.test(name) ? '' : 'さん'
-  return `CBIは、${truncate(name, maxName)}${honorific}の地域での活動を応援しています。`
 }
 
 function freefreePrefix(category?: string | null): string {
@@ -209,7 +201,7 @@ export function generateSnsContent(target: SnsTarget, medium: SnsMedium, now = D
     case 'freefree': {
       prefix = freefreePrefix(target.category)
       const loc = target.location ? `（${target.location}）` : ''
-      body = `${freefreeEndorsement(target.poster_name)}\n\n${target.title}${loc}\n${truncate(target.body ?? '', 120)}`
+      body = `${freefreeEndorsement(target.poster_name, { posterOrgId: target.poster_org_id })}\n\n${target.title}${loc}\n${truncate(target.body ?? '', 120)}`
       hashtags = FREEFREE_HASHTAGS
       break
     }
@@ -254,7 +246,7 @@ export function generateSnsContent(target: SnsTarget, medium: SnsMedium, now = D
       // 掲載者名・タイトル・場所はいずれも利用者の自由入力なので、
       // どれが長くても 280 weighted を超えないよう個別に上限をかける。
       const loc = target.location ? `（${truncate(target.location, 20)}）` : ''
-      return `${head}${prefix}\n${freefreeEndorsement(target.poster_name, 20)}\n\n${truncate(target.title, 30)}${loc}\n${link}\n${tagLine}`
+      return `${head}${prefix}\n${freefreeEndorsement(target.poster_name, { posterOrgId: target.poster_org_id, maxName: 20 })}\n\n${truncate(target.title, 30)}${loc}\n${link}\n${tagLine}`
     }
     const compact = `${prefix} ${truncate(target.title, 50)}\n${truncate(body.replace(target.title, '').replace(/\n+/g, ' '), 80)}\n${link}\n${tagLine}`
     return compact
