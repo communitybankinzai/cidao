@@ -178,14 +178,20 @@ export async function postToMedium(
     })
     const cj = await create.json().catch(() => ({}))
     if (!create.ok || !cj.id) return { status: 'failed', message: `IG create ${create.status}: ${JSON.stringify(cj).slice(0, 200)}` }
-    // 2. 処理完了までポーリング（画像は通常すぐ FINISHED になる）
-    for (let i = 0; i < 5; i++) {
+    // 2. 画像の準備が終わるまで待つ（かかる時間は毎回違う。約7.5秒で打ち切って公開し「Media ID is not available」で
+    //    失敗することがあったため、最長60秒まで待つ・2026-12-28）
+    let ready = false
+    for (let i = 0; i < 24; i++) {
       const st = await fetch(`https://graph.instagram.com/v22.0/${cj.id}?fields=status_code&access_token=${encodeURIComponent(token)}`)
       const sj = await st.json().catch(() => ({}))
-      if (sj.status_code === 'FINISHED') break
+      if (sj.status_code === 'FINISHED') {
+        ready = true
+        break
+      }
       if (sj.status_code === 'ERROR') return { status: 'failed', message: `IG container error: ${JSON.stringify(sj).slice(0, 200)}` }
-      await new Promise((r) => setTimeout(r, 1500))
+      await new Promise((r) => setTimeout(r, 2500))
     }
+    if (!ready) return { status: 'failed', message: 'Instagram 側の画像の準備が60秒以内に終わりませんでした（未投稿です。時間をおいて再試行してください）' }
     // 3. 公開
     const publish = await fetch(`https://graph.instagram.com/v22.0/${userId}/media_publish`, {
       method: 'POST',
