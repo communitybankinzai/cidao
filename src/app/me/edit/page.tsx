@@ -12,6 +12,7 @@ import { MOBILE_CARRIERS, normalizeMobileCarriers } from '@/lib/mobile-carriers'
 import { saveGomiPrefs, updateProfile } from '../actions'
 import { initialResidenceChoice, parseResidenceChoice } from '@/lib/residence-choice'
 import ResidencyTownField from './_components/ResidencyTownField'
+import { LOGIN_RETURN_COOKIE, safeReturnPath } from '@/lib/login-return'
 import { FormStickySaveBar } from '@/components/StickySaveBar'
 import { claimMemberships, leaveOrg, type OrgClaim } from '../../orgs/actions'
 import OrgClaimPicker, { type OrgOption } from './_components/OrgClaimPicker'
@@ -160,6 +161,14 @@ export default async function EditProfilePage({
 
     // 3. リダイレクト（クエリで結果を区別）。３次元MAPから来た人は署名トークン付きでそちらへ戻す（2026-09-06）
     if ((await cookies()).get('mv_return') !== undefined) redirect('/api/metaverse-auth')
+    // 初めて登録した人は、登録の前に見ていたページへ戻す（2026-12-28）。
+    // 団体の申告をした人は、その結果を見せるため今までどおりマイページへ
+    if (needsConfirm) {
+      const jar = await cookies()
+      const back = safeReturnPath(jar.get(LOGIN_RETURN_COOKIE)?.value)
+      jar.delete(LOGIN_RETURN_COOKIE)
+      if (back && back !== '/' && !back.startsWith('/me/edit') && !claimsResult?.inserted) redirect(back)
+    }
     const params = new URLSearchParams({ updated: '1' })
     if (claimsResult && claimsResult.inserted > 0) {
       params.set('claims', String(claimsResult.inserted))

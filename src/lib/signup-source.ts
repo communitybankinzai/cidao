@@ -31,7 +31,7 @@ const MEDIUM_NAME: Record<string, string> = {
 }
 const CAMPAIGN_NAME: Record<string, string> = {
   freefree_announce: 'FreeFree の告知', freefree_board: 'FreeFree 掲示板トップ', freefree_forshops: 'お店の方へ',
-  event_announce: 'イベントの告知', org_announce: '団体の紹介', proposal_announce: '提案の告知', daily_events: '毎朝のイベントまとめ',
+  event_announce: 'イベントの告知', org_announce: '団体の紹介', proposal_announce: '提案の告知', daily_events: '毎朝のイベントまとめ', member100: '登録100人のお礼動画',
 }
 
 export function signupSourceLabel(value: string | null | undefined): string {

@@ -148,11 +148,11 @@ export default async function Home() {
   // そこでこの行を、下へ動かしても画面の上に残る帯（背景つき・横いっぱい）にした。会員証は帯の下に隠れる（同日・事業主決定A）
   const isMemberView = Boolean(member)
   const topRow = (
-    <PillRow label="マイページと使い方" compact={isMemberView}>
+    <PillRow label="マイページと使い方" compact={isMemberView} wideFirst={!userId}>
       {userId ? (
         <PillLink href="/me" icon={UserRound} label="マイページ" solid compact={isMemberView} />
       ) : (
-        <PillLink href="/login" icon={LogIn} label="ログイン" solid />
+        <PillLink href="/login" icon={LogIn} label="無料で登録・ログイン" solid />
       )}
       <PillLink href="/help" icon={CircleHelp} label="使い方" compact={isMemberView} />
     </PillRow>
@@ -418,7 +418,7 @@ export default async function Home() {
             </>
           ) : (
             <Link href="/login">
-              <Button variant="default" className="h-11 px-6 text-base">ログイン（LINEで無料）</Button>
+              <Button variant="default" className="h-11 px-6 text-base">無料で登録・ログイン（LINE）</Button>
             </Link>
           )}
         </footer>

@@ -214,15 +214,19 @@ export function PillRow({
   label,
   children,
   compact = false,
+  wideFirst = false,
 }: {
   label: string
   children: React.ReactNode
   /** 左寄せの小さい形（会員のホーム）。右上に浮いている連絡・管理・通知ベルと同じ行に並べるため、横いっぱいに広げない */
   compact?: boolean
+  /** 1つめを広くする（ログイン前のホーム。「無料で登録・ログイン」をスマホでも1行に収めるため） */
+  wideFirst?: boolean
 }) {
+  const grid = `cidao-stagger grid gap-2.5 sm:gap-3 ${wideFirst ? 'grid-cols-[8fr_5fr]' : 'grid-cols-2'}`
   return (
     <nav aria-label={label}>
-      <ul className={compact ? 'cidao-stagger flex gap-1.5' : 'cidao-stagger grid grid-cols-2 gap-2.5 sm:gap-3'}>{children}</ul>
+      <ul className={compact ? 'cidao-stagger flex gap-1.5' : grid}>{children}</ul>
     </nav>
   )
 }
@@ -252,7 +256,7 @@ export function PillLink({
         className={`cidao-tile flex ${compact ? 'min-h-10 gap-1 whitespace-nowrap text-[13px]' : 'min-h-11 gap-1.5 text-sm'} items-center justify-center rounded-full border-[1.5px] px-3 font-semibold transition active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 ${tone}`}
       >
         <Icon aria-hidden className={compact ? 'size-4' : 'size-[18px]'} strokeWidth={1.75} />
-        {label}
+        <span><LabelText label={label} /></span>
       </Link>
     </li>
   )

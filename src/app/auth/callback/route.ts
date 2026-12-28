@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { SIGNUP_SOURCE_COOKIE, isValidSignupSource } from '@/lib/signup-source'
 import { needsProfileSetup } from '@/lib/member-onboarding'
 import { createServiceClient } from '@/lib/supabase/service'
+import { LOGIN_RETURN_COOKIE, safeReturnPath } from '@/lib/login-return'
 import { classifyLoginError, detectBrowser, detectPlatform } from '@/lib/login-browser'
 
 // 新規登録とみなす猶予：auth.users の作成（＝members の自動作成）からこの時間内の初回ログインだけ signup_source を書く。
@@ -44,7 +45,8 @@ async function recordLoginFailure(
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url)
   const code = searchParams.get('code')
-  const next = searchParams.get('next') ?? '/'
+  // 戻り先：/login?next=… を押したときに Cookie へ覚えたもの。CiDAO の外へは飛ばさない（safeReturnPath）
+  const next = safeReturnPath(searchParams.get('next')) ?? safeReturnPath(readCookie(request, LOGIN_RETURN_COOKIE)) ?? '/'
   // メタバース印西（別オリジン）からログインしに来た場合は、/api/metaverse-auth が
   // Cookie に覚えた戻り先へ署名トークン付きで返す（2026-09-04 夜景タイムトライアルの参加制限）。
   // 初回ログイン（表示名の確認）を挟む場合は /me/edit の保存後に同じ Cookie を見て戻す（2026-09-06）
@@ -81,12 +83,15 @@ export async function GET(request: Request) {
           return go(mvReturn ? '/api/metaverse-auth' : '/me?restored=1')
         }
         // 表示名の確認がまだの人だけ、確認の画面へ（2026-11-28：仮登録・本登録の区別をやめた。確認しなくても全部使える）
+        // （戻り先の Cookie は消さない。保存した後に /me/edit が読む）
         if (member && needsProfileSetup(member)) {
           return go('/me/edit?welcome=1')
         }
       }
       if (mvReturn) return go('/api/metaverse-auth')
-      return go(next)
+      const res = go(next)
+      res.cookies.set(LOGIN_RETURN_COOKIE, '', { maxAge: 0, path: '/' })
+      return res
     }
     await recordLoginFailure(request, 'exchange', error.message)
     return go(`/login?error=${encodeURIComponent(error.message)}`)

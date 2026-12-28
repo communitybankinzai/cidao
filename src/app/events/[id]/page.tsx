@@ -9,6 +9,7 @@ import { categoryLabel } from '@/lib/categories'
 import { canUserEditEvent } from '@/lib/event-permissions'
 import { EventViewTracker } from '@/components/EventViewTracker'
 import { EventPushPrompt } from '@/components/EventPushPrompt'
+import { JoinCard } from '@/components/JoinCard'
 import { attendanceCopy, capacityLine, isEventFull } from '@/lib/event-attendance-copy'
 import { registrarName, registrarRouteLabel, type RegistrarEvent } from '@/lib/event-registrar'
 import { AnnounceEventButton } from './_components/AnnounceEventButton'
@@ -293,6 +294,8 @@ export default async function EventDetailPage({
             </ul>
           </section>
         )}
+
+        {!user && <JoinCard kind="event" next={`/events/${id}`} />}
       </article>
     </div>
   )

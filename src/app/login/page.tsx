@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { HandoffCodeForm } from './_components/HandoffCodeForm'
 import { SIGNUP_SOURCE_COOKIE, SIGNUP_SOURCE_MAX_AGE, buildSignupSource } from '@/lib/signup-source'
 import { classifyLoginError, detectPlatform, loginBrowserWarning } from '@/lib/login-browser'
+import { loginReturnCookie } from '@/lib/login-return'
 
 // LINEログイン一本化（仕様書 v2.1、2026-07-20）
 // Supabase Custom OIDC Provider として登録した LINE Login を使用。
@@ -130,6 +131,13 @@ export default function LoginPage() {
   async function handleLineLogin() {
     setStatus('redirecting')
     setError(null)
+
+    // 見ていたページを覚えて、ログイン・登録の後にそこへ戻す（2026-12-28）。
+    // 失敗して戻ってきたとき（?error=…）は next が付いていないので、1回目に覚えたものを残す
+    const q = new URLSearchParams(window.location.search)
+    if (q.get('next') || !q.get('error')) {
+      document.cookie = loginReturnCookie(q.get('next'), window.location.protocol === 'https:')
+    }
 
     const supabase = createClient()
     const { error } = await supabase.auth.signInWithOAuth({

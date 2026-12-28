@@ -1,5 +1,6 @@
 import { BackLink } from '@/components/layout/PageHeader'
 import { accentClass } from '@/components/features'
+import { JoinCard } from '@/components/JoinCard'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
@@ -256,6 +257,8 @@ export default async function FreefreeDetailPage({ params }: { params: Promise<{
             </div>
           )}
         </section>
+
+        {!user && <JoinCard kind="board" next={`/freefree/${id}`} />}
       </article>
     </div>
   )
