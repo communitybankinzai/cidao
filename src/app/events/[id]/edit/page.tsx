@@ -15,8 +15,10 @@ import { childPlaceInitialInput } from '@/lib/child-place'
 import { SeniorPlaceField } from '../../_components/SeniorPlaceField'
 import { seniorPlaceInitialInput } from '@/lib/senior-place'
 import { CafePlaceField } from '../../_components/CafePlaceField'
+import { KosodateField } from '../../_components/KosodateField'
 import { EndTimeField } from '../../_components/EndTimeField'
 import { cafePlaceInitialInput } from '@/lib/cafe-place'
+import { kosodateInitialInput } from '@/lib/kosodate'
 
 // JST datetime-local 用の文字列（YYYY-MM-DDTHH:MM）に変換
 function toLocalDatetime(iso: string): string {
@@ -127,6 +129,7 @@ export default async function EditEventPage({ params }: { params: Promise<{ id: 
       child_place: String(formData.get('child_place') ?? ''),
       senior_place: String(formData.get('senior_place') ?? ''),
       cafe_place: String(formData.get('cafe_place') ?? ''),
+      kosodate: String(formData.get('kosodate') ?? ''),
       // 開催前は欄が無効（送られない）＝触らない。空にして保存すると未報告に戻る
       attendee_count: attendeeRaw === null ? undefined : String(attendeeRaw).trim() === '' ? null : Number(attendeeRaw),
     })
@@ -158,6 +161,10 @@ export default async function EditEventPage({ params }: { params: Promise<{ id: 
           <ChildPlaceField
             defaultValue={childPlaceInitialInput(event)}
             autoValue={event.child_place_checked ? null : event.child_place}
+          />
+          <KosodateField
+            defaultValue={kosodateInitialInput(event)}
+            autoValue={!event.kosodate_checked && !!event.kosodate}
           />
           <SeniorPlaceField
             defaultValue={seniorPlaceInitialInput(event)}

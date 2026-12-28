@@ -1,7 +1,29 @@
 // サイト URL から読んだ複数の催しを、まとめて登録するときの「受け取った内容の検査」（2026-11-27）。
 // 画面（ImageScanField）から届く値は信用せず、ここで形をそろえてから登録する。
 
-export const SCAN_BULK_MAX = 20
+// 年間の予定表は1つのページで20件を超えることがある（2026-12-28 に 20 → 60）
+export const SCAN_BULK_MAX = 60
+
+type Dated = { start_at?: string | null; end_at?: string | null; occurrences?: { start_at: string; end_at: string }[] }
+
+/**
+ * 読み取った催しを「1行＝1日＝1件」に開く（2026-12-28）。
+ * それまでは「ほか全5回」と出しながら、まとめて登録では最初の回しか登録していなかった。
+ * 終わった日は外し、日付の早い順に並べる（日時が読めていないものは最後）。
+ * @param today 'YYYY-MM-DD'（日本時間）
+ */
+export function expandOccurrences<T extends Dated>(events: T[], today: string): T[] {
+  const rows = events.flatMap((e) => {
+    const occ = (Array.isArray(e.occurrences) ? e.occurrences : []).filter((o) => LOCAL_RE.test(o?.start_at ?? ''))
+    if (occ.length < 2) return [e]
+    return occ.map((o) => ({ ...e, start_at: o.start_at, end_at: o.end_at, occurrences: [o] }))
+  })
+  return rows
+    .filter((e) => !e.start_at || (e.end_at || e.start_at).slice(0, 10) >= today)
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => (a.e.start_at || '9999').localeCompare(b.e.start_at || '9999') || a.i - b.i)
+    .map(({ e }) => e)
+}
 
 export type ScanBulkItem = {
   title: string

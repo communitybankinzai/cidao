@@ -36,12 +36,13 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
 
   let eventsQuery = supabase
     .from('events')
-    .select('id, title, description, category, start_at, end_at, location, online_flag, organizer_type, organizer_id, organizer_name_text, flyer_image_url, external_source, child_place, senior_place, cafe_place, created_at')
+    .select('id, title, description, category, start_at, end_at, location, online_flag, organizer_type, organizer_id, organizer_name_text, flyer_image_url, external_source, child_place, senior_place, cafe_place, kosodate, created_at')
     .neq('status', 'draft')
     .lt('start_at', fetchEnd.toISOString())
     .gt('end_at', fetchStart.toISOString())
   if (tag === 'senior') eventsQuery = eventsQuery.eq('senior_place', true)
   else if (tag === 'cafe') eventsQuery = eventsQuery.eq('cafe_place', true)
+  else if (tag === 'kosodate') eventsQuery = eventsQuery.eq('kosodate', true)
   else if (tag) eventsQuery = eventsQuery.in('child_place', tagKinds(tag))
   const { data: events } = await eventsQuery.order('start_at', { ascending: true })
 
@@ -51,12 +52,13 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
   const newSinceMs = newBadgeSinceMs()
   let newQuery = supabase
     .from('events')
-    .select('id, title, description, category, start_at, end_at, location, online_flag, organizer_type, organizer_id, organizer_name_text, flyer_image_url, external_source, child_place, senior_place, cafe_place, created_at')
+    .select('id, title, description, category, start_at, end_at, location, online_flag, organizer_type, organizer_id, organizer_name_text, flyer_image_url, external_source, child_place, senior_place, cafe_place, kosodate, created_at')
     .neq('status', 'draft')
     .gte('created_at', new Date(newSinceMs).toISOString())
     .gt('end_at', new Date().toISOString())
   if (tag === 'senior') newQuery = newQuery.eq('senior_place', true)
   else if (tag === 'cafe') newQuery = newQuery.eq('cafe_place', true)
+  else if (tag === 'kosodate') newQuery = newQuery.eq('kosodate', true)
   else if (tag) newQuery = newQuery.in('child_place', tagKinds(tag))
   const { data: newEventsData } = await newQuery.order('start_at', { ascending: true }).limit(50)
   const newEvents: EventRow[] = (newEventsData ?? []) as EventRow[]

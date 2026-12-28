@@ -13,6 +13,7 @@ import { SubmitButton } from './_components/SubmitButton'
 import { ChildPlaceField } from '../_components/ChildPlaceField'
 import { SeniorPlaceField } from '../_components/SeniorPlaceField'
 import { CafePlaceField } from '../_components/CafePlaceField'
+import { KosodateField } from '../_components/KosodateField'
 import { EndTimeField } from '../_components/EndTimeField'
 
 export default async function NewEventPage({ searchParams }: { searchParams: Promise<{ date?: string; error?: string }> }) {
@@ -73,6 +74,7 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
       child_place: String(formData.get('child_place') ?? ''),
       senior_place: String(formData.get('senior_place') ?? ''),
       cafe_place: String(formData.get('cafe_place') ?? ''),
+      kosodate: String(formData.get('kosodate') ?? ''),
     }
     try {
       // チラシから複数日程を検出してチェックした場合は一括登録
@@ -127,6 +129,7 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
             </select>
           </L>
           <ChildPlaceField />
+          <KosodateField />
           <SeniorPlaceField />
           <CafePlaceField />
           <OrganizerPicker memberOrgs={memberOrgs} allOrgs={allOrgs} />

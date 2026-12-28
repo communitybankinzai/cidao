@@ -5,6 +5,7 @@
 
 import { parseChildPlaceTag, tagLabel, type ChildPlaceTag } from './child-place'
 import { CAFE_PLACE_LABEL } from './cafe-place'
+import { KOSODATE_LABEL } from './kosodate'
 
 export const SENIOR_PLACE_LABEL = '高齢者の居場所'
 export const SENIOR_PLACE_DESC = 'オレンジカフェ・コミュニティカフェ・サロン・介護予防教室など'
@@ -13,17 +14,18 @@ export const SENIOR_PLACE_DESC = 'オレンジカフェ・コミュニティカ�
 // URL の ?tag=（絞り込み）
 //   kodomo／ibasho／oyako＝子どもの居場所（child-place.ts）、senior＝高齢者の居場所
 // ===========================
-//   cafe＝コミュニティカフェ（cafe-place.ts）
-export type PlaceTag = ChildPlaceTag | 'senior' | 'cafe'
+//   cafe＝コミュニティカフェ（cafe-place.ts）、kosodate＝子育て（親向け・kosodate.ts）
+export type PlaceTag = ChildPlaceTag | 'senior' | 'cafe' | 'kosodate'
 
 export function parsePlaceTag(raw: string | string[] | undefined | null): PlaceTag | null {
   const v = Array.isArray(raw) ? raw[0] : raw
-  return v === 'senior' || v === 'cafe' ? v : parseChildPlaceTag(raw)
+  return v === 'senior' || v === 'cafe' || v === 'kosodate' ? v : parseChildPlaceTag(raw)
 }
 
 export function placeTagLabel(tag: PlaceTag): string {
   if (tag === 'senior') return SENIOR_PLACE_LABEL
   if (tag === 'cafe') return CAFE_PLACE_LABEL
+  if (tag === 'kosodate') return KOSODATE_LABEL
   return tagLabel(tag)
 }
 

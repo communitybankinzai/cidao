@@ -16,13 +16,27 @@ export type PageImage = {
   alt: string
 }
 
+/** ページからリンクされている PDF（予定表・チラシなど） */
+export type PagePdf = {
+  /** 絶対 URL（安全確認済み） */
+  url: string
+  /** 画面に出す名前。リンクの文字、無ければファイル名 */
+  name: string
+}
+
 export type ExtractedPage = {
   /** AI に渡す本文。画像の位置には「[画像0: ファイル名]」の印が入る */
   text: string
   images: PageImage[]
+  /** 本文にある PDF のリンク。日程が載っていそうなものを先に並べる */
+  pdfs: PagePdf[]
 }
 
 const MAX_IMAGES = 8
+const MAX_PDFS = 8
+
+// 日程が載っていそうな PDF（2026-12-28：市の「子育てコンシェルジュ相談」は、日程が年間予定表の PDF にしか無かった）
+const SCHEDULE_PDF_RE = /予定|日程|年間|カレンダー|スケジュール|チラシ|ちらし|案内|募集|開催|プログラム|schedule|calendar/i
 
 // 飾り・部品の画像（ロゴ・ボタン・アイコンなど）。チラシの候補にしない
 const DECORATION_RE = /(^|[\/_.-])(logo|icon|btn|button|banner|bnr|spacer|arrow|bg|sprite|loading|avatar|emoji)([\/_.-]|\d|$)/i
@@ -79,6 +93,40 @@ function toText(html: string): string {
 }
 
 /**
+ * PDF のリンクの文字を、画面に出す名前に整える。市のページは2つの形がある。
+ *   「(年間予定表：nenkan.pdf サイズ：348KB)」→「年間予定表」
+ *   「子育て支援施設(ファイル名：ichiran.pdf サイズ：4MB)」→「子育て支援施設」
+ */
+function pdfLabel(s: string): string {
+  const t = s.replace(/\s+/g, ' ').trim()
+  const wrapped = /^[（(]\s*([^：:（）()]{1,60})[：:][^（）()]*\.pdf/i.exec(t)
+  if (wrapped && !/^ファイル名/.test(wrapped[1])) return wrapped[1].trim()
+  return t.replace(/\s*[（(]\s*ファイル名[\s\S]*$/, '').trim()
+}
+
+/** 本文にある PDF のリンクを拾う。日程が載っていそうな名前のものを先に並べる */
+export function pagePdfs(html: string, base: URL): PagePdf[] {
+  const out: PagePdf[] = []
+  for (const m of html.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/gi)) {
+    const href = attr(m[0].slice(0, m[0].indexOf('>') + 1), 'href')
+    const url = href ? toAbsoluteSafe(href, base) : null
+    if (!url || !/\.pdf$/i.test(new URL(url).pathname)) continue
+    if (out.some((p) => p.url === url)) continue
+    // 市のページのように、名前がリンクの外（すぐ後ろの「(年間予定表：…pdf」）に書いてあることがある
+    const after = toText(html.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 200)).split('\n')[0]
+    const outside = /^[（(]/.test(after) && /\.pdf/i.test(after) ? pdfLabel(after) : ''
+    const name = pdfLabel(toText(m[1])) || outside || fileName(url)
+    out.push({ url, name: name.slice(0, 80) })
+  }
+  const score = (p: PagePdf) => (SCHEDULE_PDF_RE.test(`${p.name} ${fileName(p.url)}`) ? 0 : 1)
+  return out
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => score(a.p) - score(b.p) || a.i - b.i)
+    .map(({ p }) => p)
+    .slice(0, MAX_PDFS)
+}
+
+/**
  * HTML から本文と画像を取り出す。
  * 本文を外しすぎて短くなったとき（本文まで header などに入っているページ）は、外さない版に戻す。
  */
@@ -112,7 +160,7 @@ export function extractPage(html: string, base: URL, minChars = 50): ExtractedPa
       }
       return ` [画像${idx}: ${name}${alt ? `／${alt}` : ''}] `
     })
-    return { text: toText(marked), images }
+    return { text: toText(marked), images, pdfs: pagePdfs(source, base) }
   }
 
   const noScripts = html

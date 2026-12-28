@@ -6,6 +6,10 @@ import { PROPOSAL_CATEGORIES } from '@/lib/categories'
 import { assignQrUrls, type QrPurpose } from '@/lib/flyer-qr'
 import { resizeImagePreserveAspect } from '@/lib/image-resize'
 import { createEventsFromScan } from '../../actions'
+import { CHILD_PLACE_KINDS } from '@/lib/child-place'
+import { KOSODATE_DESC, KOSODATE_LABEL } from '@/lib/kosodate'
+import { ymdInJst } from '@/lib/events-calendar'
+import { expandOccurrences } from '@/lib/event-scan-bulk'
 
 type Occurrence = { start_at: string; end_at: string }
 
@@ -30,6 +34,22 @@ type Extracted = {
   confidence?: number
   // サイト URL から読んだとき、ページ内にあった「この催しのチラシ」の画像（まだ保存していない。付けるかは本人が決める）
   flyer_source_url?: string | null
+  // 同じ日に、もう CiDAO に載っている催し
+  existing?: { date: string; id: string; title: string }[]
+  // PDF の表と突き合わせて、合っているか確かめられなかった日
+  unsure_dates?: string[]
+}
+
+type PagePdf = { url: string; name: string }
+
+/** その候補（1日分）が、もう載っていれば返す */
+function existingOf(c: Extracted) {
+  return (c.existing ?? []).find((x) => c.start_at?.startsWith(x.date))
+}
+
+/** その候補（1日分）の日付が、PDF の表で確かめられなかったか */
+function isUnsure(c: Extracted) {
+  return (c.unsure_dates ?? []).some((d) => c.start_at?.startsWith(d))
 }
 
 // チラシの画像から QR コードを読み取る（端末の中だけで行い、どこにも送らない）。
@@ -73,11 +93,17 @@ async function readQrCodes(file: File): Promise<string[]> {
   }
 }
 
-// "YYYY-MM-DDTHH:MM" → "YYYY/MM/DD HH:MM"（表示用の軽い整形。パースできなければそのまま返す）
+// "YYYY-MM-DDTHH:MM" → "YYYY/MM/DD（曜） HH:MM"（表示用の軽い整形。パースできなければそのまま返す）
 function formatOcc(s: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(s)
   if (!m) return s
-  return `${m[1]}/${m[2]}/${m[3]} ${m[4]}:${m[5]}`
+  const w = '日月火水木金土'[new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay()]
+  return `${m[1]}/${m[2]}/${m[3]}（${w}） ${m[4]}:${m[5]}`
+}
+
+/** 終了。同じ日なら時刻だけ */
+function formatEnd(start: string, end: string): string {
+  return end.slice(0, 10) === start.slice(0, 10) ? end.slice(11, 16) : formatOcc(end)
 }
 
 // notice: AI 抽出が使えなかった等のお知らせ（エラー色ではなくグレー地で表示）
@@ -91,6 +117,7 @@ const REASON_MESSAGES: Record<string, string> = {
   too_large: '画像サイズが大きすぎます。5MB以下に縮小してからお試しください。',
   parse: 'チラシの読み取りに失敗しました。お手数ですが手入力でご登録ください。',
   fetch: 'ページを取得できませんでした。URLをご確認いただくか、手入力でご登録ください。',
+  pdf_too_large: 'PDFのページ数か大きさが上限（12ページ・8MB）を超えています。お手数ですが手入力でご登録ください。',
   blocked_url: 'このURLは読み取れません。公開Webページ（http/https）のURLを指定してください。',
   no_events:
     'このページからイベント情報を見つけられませんでした。JavaScriptで表示されるページは読み取れないことがあります。お手数ですが手入力でご登録ください。',
@@ -125,6 +152,16 @@ export function ImageScanField({
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkDone, setBulkDone] = useState<{ id: string; title: string }[]>([])
   const [bulkError, setBulkError] = useState('')
+  // まとめて登録で全件に付ける、絞り込みのラベル（2026-12-28）
+  const [bulkChild, setBulkChild] = useState('')
+  const [bulkKosodate, setBulkKosodate] = useState(false)
+  const [bulkSenior, setBulkSenior] = useState(false)
+  const [bulkCafe, setBulkCafe] = useState(false)
+  // 読んだページに付いている PDF（日程が PDF にだけあるページ用）
+  const [pagePdfs, setPagePdfs] = useState<PagePdf[]>([])
+  // PDF の表にあるのに、候補に入らなかった日（人が見て足すため）
+  const [missingRows, setMissingRows] = useState<string[]>([])
+  const [pdfRead, setPdfRead] = useState(false)
   // 1件だけ反映したときの、ページ内のチラシ（付けるボタンを出す）
   const [pageFlyer, setPageFlyer] = useState<string | null>(null)
   const [pageFlyerBusy, setPageFlyerBusy] = useState(false)
@@ -184,6 +221,10 @@ export function ImageScanField({
         organizer_choice: val('organizer_choice') || '__member__',
         organizer_name_text: val('organizer_name_text') || undefined,
         source_url: sourceUrl || undefined,
+        child_place: bulkChild,
+        kosodate: bulkKosodate ? 'yes' : '',
+        senior_place: bulkSenior ? 'yes' : '',
+        cafe_place: bulkCafe ? 'yes' : '',
       })
       if (!res.ok) {
         setBulkError(res.error)
@@ -222,11 +263,12 @@ export function ImageScanField({
     setMessage(`${prefix}（自信度 ${pct}%、${filled}項目に反映）。${suffix}内容を確認してから登録してください。`)
   }
 
-  async function handleUrl() {
-    const u = urlValue.trim()
+  // pdf を渡すと、ページに付いているその PDF を読む
+  async function handleUrl(pdf?: PagePdf) {
+    const u = pdf ? sourceUrl : urlValue.trim()
     if (!u) return
     setStatus('loading')
-    setMessage('ページを取得 + AI 読み取り中…')
+    setMessage(pdf ? `PDF「${pdf.name}」を AI 読み取り中…` : 'ページを取得 + AI 読み取り中…')
     setCandidates([])
     setSelectedIdx(null)
     setBulkDone([])
@@ -236,31 +278,50 @@ export function ImageScanField({
       const res = await fetch('/api/events/scan-url', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ url: u }),
+        body: JSON.stringify({ url: u, pdf: pdf?.url }),
       })
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean
         reason?: string
         events?: Extracted[]
         source_url?: string
+        pdfs?: PagePdf[]
+        read_pdfs?: string[]
+        missing_rows?: string[]
       }
       const events = Array.isArray(data.events) ? data.events : []
       setSourceUrl(data.source_url ?? u)
+      setPagePdfs(Array.isArray(data.pdfs) ? data.pdfs : [])
+      setPdfRead(!!data.read_pdfs?.length)
+      setMissingRows(Array.isArray(data.missing_rows) ? data.missing_rows : [])
+      const from = data.read_pdfs?.length ? `PDF（${data.read_pdfs.join('・')}）も読みました。` : ''
       if (!res.ok || data.ok === false || events.length === 0) {
         setStatus('notice')
         setMessage(REASON_MESSAGES[data.reason ?? 'unknown'] ?? REASON_MESSAGES.unknown)
         return
       }
       if (events.length === 1) {
-        applyCandidate(events[0], '読み取り完了', '')
+        const hit = events[0].existing ?? []
+        const listed = hit.length > 0 ? `同じ日に、もう載っている催しがあります（${hit.map((x) => `${x.date.slice(5).replace('-', '/')}「${x.title}」`).join('、')}）。` : ''
+        applyCandidate({ ...events[0], website_url: events[0].website_url ?? data.source_url ?? u }, '読み取り完了', from + listed)
         setPageFlyer(events[0].flyer_source_url ?? null)
       } else {
-        setCandidates(events)
-        // 日時まで読めた催しだけ、はじめからチェックを入れる（読めていないものは、1件ずつ反映して直してもらう）
-        setCandChecked(events.map((e) => !!e.start_at && (!!e.end_at || !!e.end_time_unknown)))
-        setCandFlyer(events.map((e) => !!e.flyer_source_url))
+        // 1行＝1日＝1件に開く（複数の日がある催しを、最初の日しか登録しないことが無いように）
+        const rows = expandOccurrences(events, ymdInJst(new Date()))
+        if (rows.length === 0) {
+          setStatus('notice')
+          setMessage(`${from}これから開かれる催しは見つかりませんでした。`)
+          return
+        }
+        const listed = rows.filter((e) => existingOf(e)).length
+        setCandidates(rows)
+        // 日時まで読めていて、まだ載っていない催しだけ、はじめからチェックを入れる
+        setCandChecked(rows.map((e) => !!e.start_at && (!!e.end_at || !!e.end_time_unknown) && !existingOf(e) && !isUnsure(e)))
+        setCandFlyer(rows.map((e) => !!e.flyer_source_url))
         setStatus('done')
-        setMessage(`${events.length}件のイベントを検出しました。まとめて登録するか、1件ずつフォームに反映してください。`)
+        setMessage(
+          `${from}${rows.length}件を検出しました。${listed > 0 ? `うち${listed}件は、もう載っているようです（チェックを外してあります）。` : ''}まとめて登録するか、1件ずつフォームに反映してください。`,
+        )
       }
     } catch {
       setStatus('notice')
@@ -515,7 +576,7 @@ export function ImageScanField({
               void handleUrl()
             }
           }}
-          placeholder="https://…（イベント案内・一覧ページのURL）"
+          placeholder="https://…（イベント案内・一覧ページ・PDFのURL）"
           className="flex-1 min-w-[220px] rounded border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
           disabled={status === 'loading'}
         />
@@ -528,19 +589,38 @@ export function ImageScanField({
           読み取る
         </button>
       </div>
-      {candidates.length > 1 && (
+      {pagePdfs.length > 0 && status !== 'loading' && (
+        <div className="rounded border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-900 p-2 space-y-1">
+          <p className="text-xs">このページにはPDFが付いています。日程が足りないときは、PDFから読み取れます（AI利用料がかかります）。</p>
+          <div className="flex flex-wrap gap-2">
+            {pagePdfs.map((p) => (
+              <button
+                key={p.url}
+                type="button"
+                onClick={() => void handleUrl(p)}
+                disabled={bulkBusy}
+                className="min-h-9 rounded bg-amber-200 px-2 py-1 text-left text-xs text-amber-900 disabled:opacity-50 dark:bg-amber-800 dark:text-amber-100"
+              >
+                📄 {p.name}を読み取る
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {candidates.length > 0 && (
         <div className="rounded border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-900 p-2 space-y-2">
           <p className="text-xs font-medium">
-            {candidates.length}件のイベントを検出しました。チェックした催しを、まとめて登録できます
+            {candidates.length}件を検出しました（1行＝1日＝1件）。チェックした催しを、まとめて登録できます
           </p>
           <ul className="space-y-2">
             {candidates.map((c, i) => {
               const ready = !!c.start_at && (!!c.end_at || !!c.end_time_unknown)
+              const hit = existingOf(c)
               return (
                 <li key={i} className="flex items-start gap-2 rounded border border-slate-200 dark:border-slate-700 p-2 text-xs">
                   <input
                     type="checkbox"
-                    aria-label={`「${c.title ?? ''}」をまとめて登録に入れる`}
+                    aria-label={`「${c.title ?? ''}」${c.start_at ? formatOcc(c.start_at) : ''}をまとめて登録に入れる`}
                     className="mt-0.5"
                     checked={candChecked[i] ?? false}
                     disabled={!ready || bulkBusy}
@@ -551,10 +631,19 @@ export function ImageScanField({
                     <p className="text-slate-500">
                       {c.start_at ? formatOcc(c.start_at) : '日時を読み取れませんでした'}
                       {c.start_at && c.end_time_unknown ? '〜（終了時刻は未定）' : ''}
-                      {(c.occurrences?.length ?? 0) > 1 ? ` ほか全${c.occurrences?.length}回` : ''}
+                      {c.start_at && c.end_at && !c.end_time_unknown ? `〜${formatEnd(c.start_at, c.end_at)}` : ''}
                       {c.location ? `・${c.location}` : ''}
                     </p>
                     {c.organizer_name && <p className="text-slate-500">主催：{c.organizer_name}</p>}
+                    {isUnsure(c) && (
+                      <p className="text-red-700 dark:text-red-300">⚠ PDFの表で確かめられなかった日です。PDFと見比べてから、チェックを入れてください。</p>
+                    )}
+                    {hit && (
+                      <p className="text-amber-800 dark:text-amber-300">
+                        もう載っているようです：
+                        <a href={`/events/${hit.id}`} target="_blank" rel="noopener noreferrer" className="underline">{hit.title}</a>
+                      </p>
+                    )}
                     {c.flyer_source_url && (
                       <label className="flex items-center gap-1 text-slate-600 dark:text-slate-300">
                         <input
@@ -593,6 +682,40 @@ export function ImageScanField({
               )
             })}
           </ul>
+          {pdfRead && (
+            <p className="text-xs text-amber-800 dark:text-amber-300">
+              表の日付は、AIが読み違えることがあります。登録の前に、PDFと見比べてください。
+              {pagePdfs.map((p) => (
+                <a key={p.url} href={p.url} target="_blank" rel="noopener noreferrer" className="ml-2 inline-block underline">{p.name}を開く</a>
+              ))}
+            </p>
+          )}
+          {missingRows.length > 0 && (
+            <div className="rounded border border-red-300 dark:border-red-800 p-2 text-xs text-red-700 dark:text-red-300">
+              <p>PDFの表にあるのに、上の一覧に入っていないかもしれない日：</p>
+              <ul className="list-disc pl-5">{missingRows.map((r) => <li key={r}>{r}</li>)}</ul>
+            </div>
+          )}
+          <fieldset className="min-w-0 rounded border border-slate-200 dark:border-slate-700 p-2 space-y-2 text-xs" disabled={bulkBusy}>
+            <legend className="px-1 font-medium">絞り込みのラベル（登録する全件に付きます）</legend>
+            <label className="flex flex-wrap items-center gap-2">
+              🧒 子どもの居場所
+              <select
+                value={bulkChild}
+                onChange={(e) => setBulkChild(e.target.value)}
+                className="min-h-9 min-w-0 flex-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1"
+              >
+                <option value="">自動（題名と主催から判定）</option>
+                {CHILD_PLACE_KINDS.map((k) => <option key={k.key} value={k.key}>{k.label}（{k.desc}）</option>)}
+                <option value="none">子ども向けではない</option>
+              </select>
+            </label>
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              <label className="flex min-h-9 items-center gap-1" title={KOSODATE_DESC}><input type="checkbox" checked={bulkKosodate} onChange={(e) => setBulkKosodate(e.target.checked)} />{KOSODATE_LABEL}</label>
+              <label className="flex min-h-9 items-center gap-1"><input type="checkbox" checked={bulkSenior} onChange={(e) => setBulkSenior(e.target.checked)} />高齢者の居場所</label>
+              <label className="flex min-h-9 items-center gap-1"><input type="checkbox" checked={bulkCafe} onChange={(e) => setBulkCafe(e.target.checked)} />コミュニティカフェ</label>
+            </div>
+          </fieldset>
           <button
             type="button"
             onClick={() => void handleBulk()}

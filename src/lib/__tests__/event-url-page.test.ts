@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extractPage, flyerUrlAt } from '../event-url-page'
+import { extractPage, flyerUrlAt, pagePdfs } from '../event-url-page'
 
 const BASE = new URL('https://www.example.lg.jp/8850/')
 
@@ -57,6 +57,28 @@ describe('extractPage', () => {
     const imgs = Array.from({ length: 12 }, (_, i) => `<img src="/p${i}.jpg"><img src="/p${i}.jpg">`).join('')
     const p = extractPage(`<main><p>${'本文です。'.repeat(20)}</p>${imgs}</main>`, BASE)
     expect(p.images).toHaveLength(8)
+  })
+})
+
+describe('pagePdfs', () => {
+  it('名前がリンクの外にある市のページの形でも名前を拾い、日程が載っていそうなものを先に並べる', () => {
+    const html = `<p><a href="./cms/a.pdf"><img src="/pdf.gif" alt=""></a>&nbsp;(利用規約：a.pdf サイズ：210KB)</p>
+      <p><a href="./cms/b.pdf"><img src="/pdf.gif" alt=""></a>&nbsp;(年間予定表：b.pdf サイズ：348KB)</p>
+      <a href="./cms/b.pdf">もう一度</a><a href="/x.html">ページ</a><a href="http://localhost/c.pdf">危ない</a>`
+    expect(pagePdfs(html, BASE)).toEqual([
+      { url: 'https://www.example.lg.jp/8850/cms/b.pdf', name: '年間予定表' },
+      { url: 'https://www.example.lg.jp/8850/cms/a.pdf', name: '利用規約' },
+    ])
+  })
+  it('リンクの文字にファイル名と大きさが混ざっていても、名前だけにする', () => {
+    const html = '<a href="/n.pdf"><img src="/pdf.gif">&nbsp;(年間予定表：n.pdf&nbsp;サイズ：348.57KB)</a><a href="/i.pdf">子育て支援施設(ファイル名：i.pdf サイズ：4.19MB)</a>'
+    expect(pagePdfs(html, BASE).map((p) => p.name)).toEqual(['年間予定表', '子育て支援施設'])
+  })
+  it('リンクの文字があればそれを名前にし、何も無ければファイル名にする', () => {
+    expect(pagePdfs('<a href="/f.pdf">募集チラシ</a><a href="/g.pdf"></a>', BASE).map((p) => p.name)).toEqual(['募集チラシ', 'g.pdf'])
+  })
+  it('メニューにある PDF は拾わない', () => {
+    expect(extractPage(`<nav><a href="/menu.pdf">予定</a></nav><main><p>${'本文です。'.repeat(20)}</p><a href="/f.pdf">日程</a></main>`, BASE).pdfs.map((p) => p.name)).toEqual(['日程'])
   })
 })
 

@@ -10,6 +10,7 @@ import { TYPE_LABEL } from '@/lib/org-labels'
 import { CHILD_PLACE_KINDS, childPlaceLabel } from '@/lib/child-place'
 import { SENIOR_PLACE_DESC, SENIOR_PLACE_LABEL, placeTagLabel, type PlaceTag } from '@/lib/senior-place'
 import { CAFE_PLACE_DESC, CAFE_PLACE_LABEL } from '@/lib/cafe-place'
+import { KOSODATE_DESC, KOSODATE_LABEL } from '@/lib/kosodate'
 import { NEW_BADGE_MS } from '@/lib/events-calendar'
 import { groupByEventName, isSameEventName, memberSourceLinks } from '@/lib/event-name-groups'
 
@@ -38,6 +39,7 @@ export type EventRow = {
   child_place?: 'ibasho' | 'oyako' | null
   senior_place?: boolean | null
   cafe_place?: boolean | null
+  kosodate?: boolean | null
   /** 情報元（どこから入った情報か）。同じ名称の催しをまとめたときの内訳に使う */
   external_source?: string | null
   /** 登録日時。「New」の札（登録から72時間）の判定に使う */
@@ -368,12 +370,15 @@ export default function EventsBrowser({ events, orgInfo, cells, year, month, tod
           // イベントカレンダー本体：1行にまとめる（すべて／子ども／高齢者／コミュニティカフェ）。
           // 子どもの細かい分け方（居場所型・親子が集まる場）は、子どもを選んでいるときだけ後ろに出す。
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-slate-500 mr-0.5">居場所でさがす:</span>
+            <span className="text-xs text-slate-500 mr-0.5">対象・居場所でさがす:</span>
             <TagChip href={`/events?ym=${selectedYm}${view === 'list' ? '&view=list' : ''}`} active={!tag}>
               すべて
             </TagChip>
             <TagChip href={tagHref('kodomo')} active={tag === 'kodomo'} title="子ども食堂・おやこカフェ・おはなし会・親子講座など">
               🧒 子ども
+            </TagChip>
+            <TagChip href={tagHref('kosodate')} active={tag === 'kosodate'} title={KOSODATE_DESC}>
+              🍼 {KOSODATE_LABEL}
             </TagChip>
             <TagChip href={tagHref('senior')} active={tag === 'senior'} title={SENIOR_PLACE_DESC}>
               🧓 高齢者
@@ -1162,6 +1167,9 @@ function ListView({ events, today, organizerLabel, orgInfo, canEditRow, newIds }
                         <span className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 rounded">{categoryLabel(e.category)}</span>
                         {e.child_place && (
                           <span className="px-2 py-0.5 bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 rounded">🧒 {childPlaceLabel(e.child_place)}</span>
+                        )}
+                        {e.kosodate && (
+                          <span className="px-2 py-0.5 bg-pink-100 dark:bg-pink-900/40 text-pink-900 dark:text-pink-200 rounded">🍼 {KOSODATE_LABEL}</span>
                         )}
                         {e.senior_place && (
                           <span className="px-2 py-0.5 bg-teal-100 dark:bg-teal-900/40 text-teal-900 dark:text-teal-200 rounded">🧓 {SENIOR_PLACE_LABEL}</span>

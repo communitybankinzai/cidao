@@ -5,7 +5,7 @@
 
 export const CHILD_PLACE_KINDS = [
   { key: 'ibasho', label: '居場所型', desc: '子ども食堂・プレーパーク・おやこカフェなど' },
-  { key: 'oyako', label: '親子が集まる場', desc: 'おはなし会・親子講座・子育て講座など' },
+  { key: 'oyako', label: '親子が集まる場', desc: 'おはなし会・親子教室など。親だけが対象の相談・講座は「子育て」' },
 ] as const
 
 export type ChildPlaceKey = (typeof CHILD_PLACE_KINDS)[number]['key']

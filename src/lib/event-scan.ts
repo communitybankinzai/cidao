@@ -5,12 +5,13 @@ import Anthropic from '@anthropic-ai/sdk'
 
 // quota: クレジット不足・レート制限 / config: キー不正 / busy: 過負荷・タイムアウト
 // too_large: 入力が上限超え / parse: 応答が解釈できない / fetch: ページ取得失敗
-// blocked_url: 許可されない URL / no_events: イベントが見つからない / unknown: その他
+// pdf_too_large: PDF が大きい・ページが多い / blocked_url: 許可されない URL / no_events: イベントが見つからない / unknown: その他
 export type ScanFailReason =
   | 'quota'
   | 'config'
   | 'busy'
   | 'too_large'
+  | 'pdf_too_large'
   | 'parse'
   | 'fetch'
   | 'blocked_url'

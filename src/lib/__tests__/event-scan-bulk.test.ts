@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildScanBulkNotice, checkScanBulkItems, SCAN_BULK_MAX } from '../event-scan-bulk'
+import { buildScanBulkNotice, checkScanBulkItems, expandOccurrences, SCAN_BULK_MAX } from '../event-scan-bulk'
 
 const BASE = 'https://proj.supabase.co/storage/v1/object/public/event-flyers/'
 const CATS = ['kodomo', 'other']
@@ -68,6 +68,29 @@ describe('checkScanBulkItems', () => {
       expect(r.items[0].fee).toBeUndefined()
       expect(r.items[0].description).toBe(good.title)
     }
+  })
+})
+
+describe('expandOccurrences', () => {
+  const o = (d: string, s = '09:00', e = '15:00') => ({ start_at: `${d}T${s}`, end_at: `${d}T${e}` })
+  it('複数の日がある催しは、1日1件に開く。終わった日は外し、早い順に並べる', () => {
+    const rows = expandOccurrences(
+      [
+        { title: '移動相談', ...o('2026-12-01'), occurrences: [o('2026-12-01'), o('2027-01-13'), o('2027-03-10')] },
+        { title: '訪問日', ...o('2027-01-06', '09:30', '15:30'), occurrences: [o('2027-01-06', '09:30', '15:30')] },
+      ],
+      '2026-12-28',
+    )
+    expect(rows.map((r) => [r.title, r.start_at, r.end_at])).toEqual([
+      ['訪問日', '2027-01-06T09:30', '2027-01-06T15:30'],
+      ['移動相談', '2027-01-13T09:00', '2027-01-13T15:00'],
+      ['移動相談', '2027-03-10T09:00', '2027-03-10T15:00'],
+    ])
+    expect(rows.every((r) => r.occurrences.length === 1)).toBe(true)
+  })
+  it('今日の催しは残し、日時が読めていないものは最後に置く', () => {
+    const rows = expandOccurrences([{ title: 'x', start_at: null }, { title: 'y', ...o('2026-12-28') }], '2026-12-28')
+    expect(rows.map((r) => r.title)).toEqual(['y', 'x'])
   })
 })
 
