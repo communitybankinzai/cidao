@@ -34,17 +34,12 @@ const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 const SEND_AS_IS_MAX_BYTES = 4_000_000 // 1回に送れる大きさ（約4.5MB）より少し小さく
 const SCAN_TIME_LIMIT_MS = 90_000
 
-// 撮ったままの写真は大きいので先に縮小する。端末の中で縮小できないときは、送れる大きさなら元の写真をそのまま送る
-// （形式の調整と位置情報の削除は、サーバー側でも行う）
+// 送れる大きさなら、端末の中では何もせず元の写真をそのまま送る。縮小・形式の調整・位置情報の削除はサーバーが行う。
+// iPhone では端末の中の縮小が返ってこず「読み取り中…」で止まることがあった（2026-12-28）。大きい写真だけ端末で縮小する
 async function prepareImage(file: File): Promise<File> {
-  try {
-    const resized = await resizeImagePreserveAspect(file, { maxEdge: 1600, quality: 0.85 })
-    const type = resized.extension === 'webp' ? 'image/webp' : 'image/jpeg'
-    return new File([resized.blob], `scan.${resized.extension}`, { type })
-  } catch (err) {
-    if (file.size <= SEND_AS_IS_MAX_BYTES && ALLOWED_TYPES.includes(file.type)) return file
-    throw err
-  }
+  if (file.size <= SEND_AS_IS_MAX_BYTES && ALLOWED_TYPES.includes(file.type)) return file
+  const resized = await resizeImagePreserveAspect(file, { maxEdge: 1600, quality: 0.85, preferWebp: false })
+  return new File([resized.blob], 'scan.jpg', { type: 'image/jpeg' })
 }
 
 export default function FreefreeFlyerScan({
