@@ -109,6 +109,8 @@ function truncate(s: string, max: number): string {
 function freefreeEndorsement(posterName?: string | null, maxName = 40): string {
   const name = posterName?.trim()
   if (!name) return 'CBIは、印西で続けられているこの活動を応援しています。'
+  // CBI 自身の掲載（市の募集を代わりに知らせるときなど）で「CBIは、CBIさんを応援」とならないように（2026-12-28）
+  if (/^CBI(?![A-Za-z])/.test(name)) return 'CBIからのお知らせです。'
   const honorific = /(さん|様|さま)$/.test(name) ? '' : 'さん'
   return `CBIは、${truncate(name, maxName)}${honorific}の地域での活動を応援しています。`
 }
