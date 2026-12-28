@@ -14,6 +14,7 @@ import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase/server'
 import { FREEFREE_CATEGORIES } from '@/lib/freefree-categories'
+import { toScanJpeg } from '@/lib/scan-image'
 
 const MAX_BYTES = 5 * 1024 * 1024
 // Anthropic の画像上限は 5MB。base64 は約1.33倍に膨らむため文字数でも判定する
@@ -195,9 +196,15 @@ export async function POST(request: Request) {
   if (!ALLOWED_TYPES.has(file.type)) {
     return NextResponse.json({ error: `unsupported media type: ${file.type}` }, { status: 415 })
   }
-  const mediaType = file.type as MediaType
-
-  const buf = Buffer.from(await file.arrayBuffer())
+  // 名乗る形式と中身が違う画像（iPhone など）や、位置情報の入った写真があるので、必ず JPEG に作り直す
+  const mediaType: MediaType = 'image/jpeg'
+  let buf: Buffer
+  try {
+    buf = await toScanJpeg(Buffer.from(await file.arrayBuffer()))
+  } catch (err) {
+    console.error('[freefree/scan] image could not be decoded:', file.type, file.size, err instanceof Error ? err.message : String(err))
+    return NextResponse.json({ ok: false, reason: 'parse', image_url: null })
+  }
   const base64 = buf.toString('base64')
 
   // 画像アップロードと AI 抽出は独立。AI が失敗してもアップロード結果は返す

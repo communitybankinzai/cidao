@@ -30,6 +30,23 @@ const REASON_MESSAGES: Record<string, string> = {
   unknown: '画像の読み取りができませんでした。お手数ですが手入力でご登録ください。',
 }
 
+const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+const SEND_AS_IS_MAX_BYTES = 4_000_000 // 1回に送れる大きさ（約4.5MB）より少し小さく
+const SCAN_TIME_LIMIT_MS = 90_000
+
+// 撮ったままの写真は大きいので先に縮小する。端末の中で縮小できないときは、送れる大きさなら元の写真をそのまま送る
+// （形式の調整と位置情報の削除は、サーバー側でも行う）
+async function prepareImage(file: File): Promise<File> {
+  try {
+    const resized = await resizeImagePreserveAspect(file, { maxEdge: 1600, quality: 0.85 })
+    const type = resized.extension === 'webp' ? 'image/webp' : 'image/jpeg'
+    return new File([resized.blob], `scan.${resized.extension}`, { type })
+  } catch (err) {
+    if (file.size <= SEND_AS_IS_MAX_BYTES && ALLOWED_TYPES.includes(file.type)) return file
+    throw err
+  }
+}
+
 export default function FreefreeFlyerScan({
   onScanned,
 }: {
@@ -45,13 +62,14 @@ export default function FreefreeFlyerScan({
     setStatus('loading')
     setMessage(`「${file.name}」をアップロード + AI 読み取り中…`)
     try {
-      // Anthropic の画像上限は 5MB。撮ったままの写真は超えることが多いので先に縮小する
-      const resized = await resizeImagePreserveAspect(file, { maxEdge: 1600, quality: 0.85 })
-      const contentType = resized.extension === 'webp' ? 'image/webp' : 'image/jpeg'
       const fd = new FormData()
-      fd.append('image', new File([resized.blob], `scan.${resized.extension}`, { type: contentType }))
+      fd.append('image', await prepareImage(file))
 
-      const res = await fetch('/api/freefree/scan', { method: 'POST', body: fd })
+      const res = await fetch('/api/freefree/scan', {
+        method: 'POST',
+        body: fd,
+        signal: AbortSignal.timeout(SCAN_TIME_LIMIT_MS), // 返事が来ないまま「読み取り中…」で止まらないように
+      })
       const data = (await res.json().catch(() => ({}))) as ScannedFreefree & {
         ok?: boolean
         reason?: string
@@ -80,7 +98,14 @@ export default function FreefreeFlyerScan({
       )
     } catch (err) {
       setStatus('notice')
-      setMessage(err instanceof Error ? err.message : String(err))
+      const name = err instanceof Error ? err.name : ''
+      setMessage(
+        name === 'TimeoutError' || name === 'AbortError'
+          ? '読み取りに時間がかかりすぎたため、中止しました。電波の良い所でもう一度お試しいただくか、手入力でご登録ください。'
+          : err instanceof TypeError
+            ? '通信できませんでした。電波の良い所でもう一度お試しください。'
+            : err instanceof Error ? err.message : String(err),
+      )
     }
   }
 

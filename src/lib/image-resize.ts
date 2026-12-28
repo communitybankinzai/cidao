@@ -17,7 +17,11 @@ export type ResizeResult = {
   outputBytes: number
 }
 
-export async function resizeImageToSquare(file: File, opts: ResizeOptions = {}): Promise<ResizeResult> {
+export function resizeImageToSquare(file: File, opts: ResizeOptions = {}): Promise<ResizeResult> {
+  return withTimeLimit(resizeToSquare(file, opts))
+}
+
+async function resizeToSquare(file: File, opts: ResizeOptions): Promise<ResizeResult> {
   const size = Math.max(32, Math.floor(opts.size ?? 256))
   const quality = Math.min(1, Math.max(0.1, opts.quality ?? 0.85))
   const preferWebp = opts.preferWebp ?? true
@@ -53,10 +57,11 @@ export async function resizeImageToSquare(file: File, opts: ResizeOptions = {}):
     let blob: Blob | null = null
     let extension: 'webp' | 'jpg' = 'jpg'
     if (preferWebp) {
-      blob = await canvasToBlob(canvas, 'image/webp', quality)
+      blob = await canvasToWebp(canvas, quality)
       if (blob) extension = 'webp'
     }
     if (!blob) {
+      fillWhiteBehind(ctx, canvas)
       blob = await canvasToBlob(canvas, 'image/jpeg', quality)
       extension = 'jpg'
     }
@@ -76,7 +81,13 @@ export async function resizeImageToSquare(file: File, opts: ResizeOptions = {}):
 }
 
 // 縦横比を保ったまま長辺を maxEdge に縮小（拡大はしない）。FreeFree 等の自由縦横画像用。
-export async function resizeImagePreserveAspect(file: File, opts: { maxEdge?: number; quality?: number; preferWebp?: boolean } = {}): Promise<ResizeResult> {
+type AspectOptions = { maxEdge?: number; quality?: number; preferWebp?: boolean }
+
+export function resizeImagePreserveAspect(file: File, opts: AspectOptions = {}): Promise<ResizeResult> {
+  return withTimeLimit(resizePreserveAspect(file, opts))
+}
+
+async function resizePreserveAspect(file: File, opts: AspectOptions): Promise<ResizeResult> {
   const maxEdge = Math.max(64, Math.floor(opts.maxEdge ?? 1200))
   const quality = Math.min(1, Math.max(0.1, opts.quality ?? 0.82))
   const preferWebp = opts.preferWebp ?? true
@@ -108,10 +119,11 @@ export async function resizeImagePreserveAspect(file: File, opts: { maxEdge?: nu
     let blob: Blob | null = null
     let extension: 'webp' | 'jpg' = 'jpg'
     if (preferWebp) {
-      blob = await canvasToBlob(canvas, 'image/webp', quality)
+      blob = await canvasToWebp(canvas, quality)
       if (blob) extension = 'webp'
     }
     if (!blob) {
+      fillWhiteBehind(ctx, canvas)
       blob = await canvasToBlob(canvas, 'image/jpeg', quality)
       extension = 'jpg'
     }
@@ -121,6 +133,33 @@ export async function resizeImagePreserveAspect(file: File, opts: { maxEdge?: nu
   } finally {
     if ('close' in bitmap) bitmap.close()
   }
+}
+
+// 端末の中の変換が返ってこないことがあり、「読み取り中…」のまま止まっていた（2026-12-28）。待つ時間に上限を付ける
+export const RESIZE_TIME_LIMIT_MS = 15_000
+
+export function withTimeLimit<T>(work: Promise<T>, ms: number = RESIZE_TIME_LIMIT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error('画像の準備に時間がかかりすぎたため、中止しました。もう一度お試しください。')),
+      ms,
+    )
+    work.then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+}
+
+// iPhone の Safari は WebP を書き出せず、WebP を頼んでも PNG を返す（null にはならない）。
+// そのまま「WebP」として送ると、AI の読み取りが「形式が違う」と断る（2026-12-28）。中身を見て、違えば使わない
+export async function canvasToWebp(canvas: HTMLCanvasElement, quality: number): Promise<Blob | null> {
+  const blob = await canvasToBlob(canvas, 'image/webp', quality)
+  return blob?.type === 'image/webp' ? blob : null
+}
+
+// JPEG は透明を持てず、透明な所が黒くなる。書き出す前に、絵の後ろへ白を敷く
+function fillWhiteBehind(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement) {
+  ctx.globalCompositeOperation = 'destination-over'
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob | null> {
