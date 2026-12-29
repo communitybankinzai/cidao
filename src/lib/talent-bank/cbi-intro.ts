@@ -68,7 +68,9 @@ export async function adminDraftIntro({ adminId, memberId }: { adminId: string; 
       '第三者から見てこの人のどこが頼もしいか、どんなときに声をかけるとよいかが伝わるように、温かく具体的に。200〜300字・日本語・敬体。「AI」「CBI」「CiDAO」はそのまま書く。',
     ].join('\n'),
     prompt: JSON.stringify({ name, summary: version.data.summary_long, facts: answered(version.data.fields_json) }),
-    schema: { type: 'object', additionalProperties: false, required: ['body'], properties: { body: { type: 'string' } } }, maxTokens: 1024,
+    schema: { type: 'object', additionalProperties: false, required: ['body'], properties: { body: { type: 'string' } } },
+    // 上限は AI が考える分も含む。1024 では紹介文の長い人で考える分だけで使い切り、下書きが出ずに失敗した。同じ人で6回試すと考える分を含めて 317〜2,692 だったので、余裕を見て 8192（2026-12-30 修正）
+    maxTokens: 8192,
   })
   const body = clipText(object(ai.structured).body, INTRO_MAX)
   if (!body) throw new ProfileError('invalid_response')
