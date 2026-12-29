@@ -138,7 +138,19 @@ export default async function TalentBankAdminPage() {
                       {introForms}
                     </div>
                   </details>
-                : introForms}
+                : intro?.status === 'owner_review'
+                  // 本人の確認待ちの間は、本文を読むだけにしてボタンと入力欄を畳む。待っている間に押すと、本人に届いている確認がやり直しになるため（2026-12-30 事業主指示）
+                  ? <>
+                      <p className="whitespace-pre-wrap rounded border bg-muted/30 p-3">{intro.body}</p>
+                      <details className="rounded border p-3">
+                        <summary className="cursor-pointer font-medium">紹介文を直す（確認の依頼をやり直す）</summary>
+                        <div className="mt-3 space-y-3">
+                          <p className="rounded border border-amber-500 p-2">⚠ 本人の返事を待っているところです。ここで保存したり依頼し直したりすると、いま本人に届いている確認はやり直しになります。直す必要がなければ、開かずにそのままで大丈夫です。</p>
+                          {introForms}
+                        </div>
+                      </details>
+                    </>
+                  : introForms}
             </section>
 
             <section className="space-y-3 border-t pt-4">
