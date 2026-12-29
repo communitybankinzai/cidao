@@ -172,6 +172,11 @@ describe('publication contract', () => {
     expect(db.tables.talent_profiles[0].current_version_id).toBe('version-1'); expect(mocks.notify).toHaveBeenCalled()
     expect(db.tables.member_profiles_pr).toEqual([]); log.mockRestore()
   })
+  it('adds the thank-you greeting from the operators to the approval notice', async () => {
+    await approve(); mocks.notify.mockClear(); await publish()
+    expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ recipientId: memberId, linkUrl: '/me/talent', body: expect.stringContaining('ありがとうございます') }))
+    expect(mocks.notify.mock.calls[0][0].body).toContain('Community Bank INZAI（CBI）運営')
+  })
   it('after an unpublish the legacy row is readable by its owner only; the setting is kept', async () => {
     db.tables.talent_profile_versions[0].public_scope = 'registered_only'
     db.tables.member_profiles_pr.push({ member_id: memberId, message_acceptance: 'open', public_scope: 'registered_only' })

@@ -7,9 +7,23 @@ import { ProfileError, shortText } from './validation'
 import { syncLegacyPr } from './legacy-pr'
 import { queueVideo } from '../video/jobs'
 
-async function notify(recipientId: string, title: string) {
-  await insertNotification({ recipientId, kind: 'member', title, linkUrl: '/me/talent' })
+async function notify(recipientId: string, title: string, body?: string) {
+  await insertNotification({ recipientId, kind: 'member', title, body, linkUrl: '/me/talent' })
 }
+// 承認の知らせに付ける、運営からのお礼の本文（2026-12-30 事業主指示。文は事業主が確認済み）。
+// 題の1行だけでは挨拶に見えないため足した。他己紹介は全員に届くとは限らないので「お届けすることがあります」。
+// 紹介動画は写真が無い人には作られないので書かない。ボタンの名前は本人の画面（IntroSection）に合わせる
+const APPROVED_BODY = [
+  'このたびは、人材バンクにご登録いただき、ありがとうございます。',
+  'あなたの得意なことや思いを、印西で力を借りたい人につなげていきます。',
+  '',
+  'このあと、運営から「他己紹介」（CBIから見たあなたの紹介文）をお届けすることがあります。届いたら内容を確かめて、「このまま載せてよい」か「直してほしい点を書いて戻す」を選んでください。',
+  '',
+  '公開の範囲と、声がけ（相談のメッセージ）の受付は、人材バンクの画面でいつでも変えられます。このお知らせを押すと開きます。',
+  '',
+  'これからどうぞよろしくお願いします。',
+  'Community Bank INZAI（CBI）運営',
+].join('\n')
 // 承認した版の公開範囲に合わせて、旧表（声がけ受付の置き場）を同期する。行が無い人には既定の行も作る。詳細は legacy-pr.ts
 async function syncLegacyAfterApprove(memberId: string, versionId: string) {
   try {
@@ -26,7 +40,7 @@ export async function adminApprove({ adminId, versionId, minutes, editCount, not
   })
   if (result.error || !result.data) throw new ProfileError('publish_conflict')
   await syncLegacyAfterApprove(result.data, versionId)
-  await notify(result.data, '人材バンクへのご参加ありがとうございます。プロフィールを承認し、選択した範囲で公開しました')
+  await notify(result.data, '人材バンクへのご参加ありがとうございます。プロフィールを承認し、選択した範囲で公開しました', APPROVED_BODY)
   // 自己紹介が公開されるたびに紹介動画を自動で作り直す（2026-09-15 中司さん）。写真が無ければ何もしない。失敗しても公開は成立
   try { await queueVideo({ memberId: result.data, trigger: 'profile_published' }) }
   catch { console.error('[talent-bank] auto video queue failed') }
