@@ -1,5 +1,5 @@
 import 'server-only'
-import { createTalentBankClient } from '../db'
+import { createTalentBankClient, createTalentBankServiceClient } from '../db'
 import type { ProfileSearchRow } from '../types'
 import { ProfileError } from './validation'
 
@@ -16,6 +16,28 @@ export async function searchPublicProfiles(filters: ProfileSearch = {}) {
   const result = await db.rpc('search_talent_profiles', searchConditions(filters))
   if (result.error) throw new ProfileError('storage_unavailable')
   return result.data ?? []
+}
+// 新着の印（2026-12-30 事業主指示「新着がわかるようにして」）：初めて公開した日から NEW_ARRIVAL_DAYS 日以内の人を新着とする。
+// 公開の記録のうちいちばん古い日を使うので、紹介を直して公開し直した人は新着に戻らない。返すのは「新着の人の profile_id → 初めて公開した日時」
+export const NEW_ARRIVAL_DAYS = 14
+export function newArrivalDates(rows: { profile_id: string; published_at: string }[], now: number) {
+  const first = new Map<string, string>()
+  for (const r of rows) {
+    const known = first.get(r.profile_id)
+    if (!known || Date.parse(r.published_at) < Date.parse(known)) first.set(r.profile_id, r.published_at)
+  }
+  const limit = now - NEW_ARRIVAL_DAYS * 86_400_000
+  return new Map([...first].filter(([, at]) => Date.parse(at) >= limit))
+}
+// 公開の記録（publications）は本人と運営しか読めないので、サービス権限で日付だけを読む。渡すのは、見る人に一覧で出している人の id だけにすること。
+// 読めなかったときは印を出さないだけにして、一覧は止めない
+export async function newArrivalsAmong(profileIds: string[]) {
+  if (!profileIds.length) return new Map<string, string>()
+  try {
+    const result = await createTalentBankServiceClient().from('publications').select('profile_id, published_at').in('profile_id', profileIds)
+    if (result.error) return new Map<string, string>()
+    return newArrivalDates(result.data ?? [], Date.now())
+  } catch { return new Map<string, string>() }
 }
 // Viewer is the cookie-authenticated DB session. No supplied role can elevate access.
 export async function getPublicProfile(identity: { subjectId: string } | { memberId: string }, viewer?: { memberId?: string }) {

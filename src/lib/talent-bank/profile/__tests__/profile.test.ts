@@ -8,7 +8,7 @@ vi.mock('@/lib/notify', () => ({ insertNotification: mocks.notify }))
 import { generateProfileDraft } from '../generate'
 import { createRevision, ownerApprove, updateDraft } from '../review'
 import { adminApprove, adminReject, changePublishedScope, unpublish } from '../publish'
-import { getPublicProfile, searchConditions, searchPublicProfiles, withoutPublishedLegacy } from '../read'
+import { getPublicProfile, newArrivalDates, newArrivalsAmong, searchConditions, searchPublicProfiles, withoutPublishedLegacy } from '../read'
 import { applyFieldPatch, groundedFields, profileSchema } from '../validation'
 
 let db: ReturnType<typeof profileDB>
@@ -248,6 +248,18 @@ describe('changing the published scope', () => {
   })
 })
 describe('read and search', () => {
+  it('marks as new only those first published within 14 days; a re-publish does not make someone new again', () => {
+    const now = Date.parse('2026-12-30T00:00:00Z'), day = 86_400_000, at = (d: number) => new Date(now - d * day).toISOString()
+    const got = newArrivalDates([
+      { profile_id: 'fresh', published_at: at(1) }, { profile_id: 'edge', published_at: at(14) }, { profile_id: 'old', published_at: at(15) },
+      { profile_id: 'edited', published_at: at(2) }, { profile_id: 'edited', published_at: at(90) },
+    ], now)
+    expect([...got.keys()]).toEqual(['fresh', 'edge']); expect(got.get('fresh')).toBe(at(1))
+  })
+  it('shows no new marks rather than failing the list when the dates cannot be read', async () => {
+    mocks.service.mockImplementation(() => { throw new Error('down') })
+    expect((await newArrivalsAmong(['p1'])).size).toBe(0); expect((await newArrivalsAmong([])).size).toBe(0)
+  })
   it('returns null without published version, allowing legacy fallback', async () => { expect(await getPublicProfile({ memberId })).toBeNull() })
   it('uses only the current published version and its tags', async () => {
     db.tables.talent_profiles[0].current_version_id = 'version-1'; db.tables.talent_profile_versions[0].status = 'published'
