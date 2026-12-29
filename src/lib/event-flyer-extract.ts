@@ -64,7 +64,9 @@ export async function extractFromFlyer(
   try {
     response = await client.messages.create({
       model: opts.model,
-      max_tokens: 4096, // 日程の多いチラシ（全4回の講座・月間カレンダー）で JSON が切れないように（2026-10-01 実測で 1024 では失敗）
+      // 上限は AI が考える分も含む。4096 ちょうどで止まる失敗が Instagram 巡回で30日に3件（175件中）あったので 8192 に（2026-12-30）。
+      // もとは、日程の多いチラシ（全4回の講座・月間カレンダー）で JSON が切れないように 1024 から上げたもの（2026-10-01 実測）
+      max_tokens: 8192,
       output_config: {
         format: {
           type: 'json_schema',
