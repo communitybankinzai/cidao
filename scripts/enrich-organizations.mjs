@@ -281,6 +281,29 @@ async function isUrlAlive(url) {
   }
 }
 
+// ---- メールアドレスの確認（2027-01-02 事業主決定）---------------
+// 団体の代表アドレスは載せてよい。ただし AI の作り話や、連絡先として公開されていないアドレスを防ぐため、
+// 公式サイト・問い合わせページ・出典のページを実際に開き、同じアドレスが本文にあるときだけ書き込む。
+// 確かめられなかったアドレスは書き込まず、enrichment_source（proposed と url_verification）に残す。
+async function emailOnPages(email, ext) {
+  const needle = String(email).trim().toLowerCase()
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(needle)) return { found: false, reason: 'not_an_address' }
+  const urls = [ext.website_url, ext.contact_url, ...(ext.sources || []).map((x) => x?.url)]
+    .filter((u) => typeof u === 'string' && /^https?:\/\//.test(u))
+  for (const u of [...new Set(urls)]) {
+    try {
+      const ctrl = new AbortController()
+      const t = setTimeout(() => ctrl.abort(), 10000)
+      const res = await fetch(u, { method: 'GET', redirect: 'follow', signal: ctrl.signal })
+      clearTimeout(t)
+      if (!res.ok) continue
+      const text = (await res.text()).replace(/&#0*64;|&#x0*40;|&commat;|＠/gi, '@').toLowerCase()
+      if (text.includes(needle)) return { found: true, url: u }
+    } catch { /* 開けないページは飛ばす */ }
+  }
+  return { found: false, reason: `not_on_${urls.length}_pages` }
+}
+
 // ---- DB 更新（空欄のみ補完）----------------------------------
 async function writeBack(org, ext) {
   const cleanUrl = (u) => (typeof u === 'string' && /^https?:\/\//.test(u) ? u : null)
@@ -323,7 +346,11 @@ async function writeBack(org, ext) {
   // ここから下の欄も、空欄のときだけ埋める（2027-01-02。団体や運営が入れた中身を上書きしない）
   if (!org.activity_detail && ext.activity_detail && ext.activity_detail.length >= 30) set('activity_detail', ext.activity_detail)
   if (!org.activity_area && ext.activity_area) set('activity_area', ext.activity_area)
-  if (!org.contact_email && ext.contact_email && /@/.test(ext.contact_email)) set('contact_email', ext.contact_email)
+  if (!org.contact_email && ext.contact_email && /@/.test(ext.contact_email)) {
+    const m = await emailOnPages(ext.contact_email, ext)
+    if (m.found) set('contact_email', ext.contact_email.trim())
+    else verifiedNotes.push(`contact_email "${ext.contact_email}" not written: ${m.reason}`)
+  }
   if (!org.contact_url && ext.contact_url && cleanUrl(ext.contact_url)) set('contact_url', cleanUrl(ext.contact_url))
 
   // メタデータは常に更新
@@ -385,6 +412,10 @@ for (const [i, org] of orgs.entries()) {
     const keep = ['website_url', 'activity_detail', 'activity_area', 'contact_email', 'contact_url'].filter((k) => org[k])
     if (org.sns_links && Object.keys(org.sns_links).length > 0) keep.push('sns_links')
     console.log(`    入力済みで上書きしない欄: ${keep.join(', ') || '(なし)'}${org.info_verified ? ' / 確認済みの印は残す' : ''}`)
+    if (d.contact_email) {
+      const m = await emailOnPages(d.contact_email, d)
+      console.log(`    ✉ ${d.contact_email} → ${m.found ? `書き込む（${m.url} にあり）` : `書き込まない（${m.reason}）`}${org.contact_email ? '（入力済みなので元のまま）' : ''}`)
+    }
     // DRY-RUN でもハルシネート検証はする（捏造率比較用）。website_url / sns / sources 全URLを実 fetch
     const urls = []
     if (d.website_url) urls.push(['website_url', d.website_url])
