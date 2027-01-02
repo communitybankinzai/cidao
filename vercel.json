@@ -41,6 +41,10 @@
       "schedule": "15 21 * * *"
     },
     {
+      "path": "/api/cron/kosodate-otayori-sync",
+      "schedule": "5 21 * * *"
+    },
+    {
       "path": "/api/cron/inzai-bunka-sync",
       "schedule": "20 21 * * *"
     },
@@ -85,6 +89,9 @@
       "regions": ["hnd1"]
     },
     "src/app/api/disaster/inzai-shelters/route.ts": {
+      "regions": ["hnd1"]
+    },
+    "src/app/api/cron/kosodate-otayori-sync/route.ts": {
       "regions": ["hnd1"]
     },
     "src/app/api/cron/inzai-library-sync/route.ts": {
