@@ -17,6 +17,7 @@
 //           メール: RESEND_API_KEY / MAIL_FROM / INSTAGRAM_EVENT_REPORT_TO（無ければ COST_ALERT_TO 宛て）
 
 import { NextResponse } from 'next/server'
+import { describeScanCap, resolveScanCap } from '@/lib/promo-scan-throttle'
 import { createClient as createSupabaseClient, type SupabaseClient } from '@supabase/supabase-js'
 import { normalizeMailFrom } from '@/lib/mail'
 import { emptyFailedResult, recordSyncRun } from '@/lib/event-sync/record-run'
@@ -134,7 +135,10 @@ async function handle(request: Request) {
   })
   const model = process.env.INSTAGRAM_EVENT_SCAN_MODEL || DEFAULT_SCAN_MODEL
   const budgetJpy = numberEnv('INSTAGRAM_EVENT_SCAN_BUDGET_JPY', DEFAULT_BUDGET_JPY)
-  const maxScansPerRun = numberEnv('INSTAGRAM_EVENT_SCAN_MAX_PER_RUN', DEFAULT_MAX_SCANS_PER_RUN)
+  // 無料分が足りなくなりそうなときは、読む枚数を段階的に減らす（2027-01-02。src/lib/promo-scan-throttle.ts）
+  const scanCap = await resolveScanCap(process.env, numberEnv('INSTAGRAM_EVENT_SCAN_MAX_PER_RUN', DEFAULT_MAX_SCANS_PER_RUN))
+  const maxScansPerRun = scanCap.cap
+  console.log('[instagram-events-sync] scan cap:', describeScanCap(scanCap))
   const db = makeIgSyncDb(supabase, botMemberId)
 
   const params = new URL(request.url).searchParams
@@ -186,8 +190,9 @@ async function handle(request: Request) {
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }
   const finishedAt = new Date()
+  if (scanCap.state === 'reduced' || scanCap.state === 'paused') result.skipped.unshift(describeScanCap(scanCap))
   await recordSyncRun(supabase, INSTAGRAM_HASHTAG_SOURCE, startedAt, result, {
-    scanned: result.scanned, costJpy: result.costJpy, budget: result.budget, prefilter: result.prefilter, model,
+    scanned: result.scanned, scanCap, costJpy: result.costJpy, budget: result.budget, prefilter: result.prefilter, model,
   })
   // 結果報告メール（確認のみの実行では送らない。?mail=1 で送れる）
   const mail = dryRun && params.get('mail') !== '1' ? 'skipped: dry run' : await sendReportMail(mailCtx, { ...result, accounts: null }, startedAt, finishedAt)

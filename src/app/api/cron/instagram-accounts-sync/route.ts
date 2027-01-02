@@ -13,6 +13,7 @@
 // 環境変数: ハッシュタグ側と同じ。任意: INSTAGRAM_ACCOUNT_LOOKBACK_DAYS（既定 45）
 
 import { NextResponse } from 'next/server'
+import { describeScanCap, resolveScanCap } from '@/lib/promo-scan-throttle'
 import { revalidatePath } from 'next/cache'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { emptyFailedResult, recordSyncRun } from '@/lib/event-sync/record-run'
@@ -64,7 +65,10 @@ async function handle(request: Request) {
   const supabase = createSupabaseClient(supaUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
   const model = process.env.INSTAGRAM_EVENT_SCAN_MODEL || DEFAULT_SCAN_MODEL
   const budgetJpy = numberEnv('INSTAGRAM_EVENT_SCAN_BUDGET_JPY', DEFAULT_BUDGET_JPY)
-  const maxScansPerRun = numberEnv('INSTAGRAM_EVENT_SCAN_MAX_PER_RUN', DEFAULT_MAX_SCANS_PER_RUN)
+  // 無料分が足りなくなりそうなときは、読む枚数を段階的に減らす（2027-01-02。src/lib/promo-scan-throttle.ts）
+  const scanCap = await resolveScanCap(process.env, numberEnv('INSTAGRAM_EVENT_SCAN_MAX_PER_RUN', DEFAULT_MAX_SCANS_PER_RUN))
+  const maxScansPerRun = scanCap.cap
+  console.log('[instagram-accounts-sync] scan cap:', describeScanCap(scanCap))
   const lookbackDays = numberEnv('INSTAGRAM_ACCOUNT_LOOKBACK_DAYS', ACCOUNT_LOOKBACK_DAYS)
   const db = makeIgSyncDb(supabase, botMemberId)
 
@@ -100,8 +104,9 @@ async function handle(request: Request) {
     console.error('[instagram-accounts-sync] failed:', message)
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }
+  if (scanCap.state === 'reduced' || scanCap.state === 'paused') result.skipped.unshift(describeScanCap(scanCap))
   await recordSyncRun(supabase, INSTAGRAM_ACCOUNT_SOURCE, startedAt, result, {
-    scanned: result.scanned, costJpy: result.costJpy, budget: result.budget, prefilter: result.prefilter, model, accounts: result.accounts ?? [],
+    scanned: result.scanned, scanCap, costJpy: result.costJpy, budget: result.budget, prefilter: result.prefilter, model, accounts: result.accounts ?? [],
   })
   // 自動で公開した催しを、会員へ知らせる（手で公開した時と同じ通知。失敗しても取り込みは成立させる）
   let autoPublished = 0
