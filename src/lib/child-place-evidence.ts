@@ -54,6 +54,7 @@ const SOURCE_KIND_LABEL: Record<string, string> = {
   inzainet: 'いんざいネット.com',
   'inzai-library': '印西市立図書館',
   'inzai-koureisha': '印西市高齢者就労支援センター',
+  'inzai-kosodate-otayori': '子育て拠点のおたより',
 }
 
 export function sourceKindLabel(externalSource: string | null | undefined): string {

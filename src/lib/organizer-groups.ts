@@ -71,6 +71,7 @@ const SOURCE_LABELS: Record<string, string> = {
   inzainet: 'いんざいネット.com',
   'inzai-library': '市立図書館',
   'inzai-koureisha': '高齢者就労支援センター',
+  'inzai-kosodate-otayori': '子育て拠点のおたより',
 }
 
 export function sourceLabel(externalSource: string | null | undefined): string {

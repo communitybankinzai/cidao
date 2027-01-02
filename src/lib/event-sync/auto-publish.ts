@@ -1,4 +1,4 @@
-// サイトの取り込み（いんざいネット・BIG HOP・市サイト・市民スクール・図書館・高齢者就労支援センター）の自動公開と、その止め方（2026-12-19 事業主決定A）。
+// サイトの取り込み（いんざいネット・BIG HOP・市サイト・市民スクール・図書館・高齢者就労支援センター・子育て拠点のおたより）の自動公開と、その止め方（2026-12-19 事業主決定A）。
 //
 // 方針：「公開されないと意味がない」。欠けが無ければそのまま公開し、怪しいものだけ下書きに止める。
 //   止める条件：題名が読めない・会場が無い・終わった催し・開催が半年より先（年の読み違いの疑い）・取り込み元の自動公開を止めている
@@ -24,6 +24,7 @@ export const SITE_AUTO_PUBLISH_SOURCES = [
   { source: 'inzai-shimin-school', label: 'いんざい市民スクール' },
   { source: 'inzai-library', label: '印西市立図書館' },
   { source: 'inzai-koureisha', label: '高齢者就労支援センター' },
+  { source: 'inzai-kosodate-otayori', label: '子育て拠点のおたより' },
 ] as const
 
 export type SiteAutoPublishSource = (typeof SITE_AUTO_PUBLISH_SOURCES)[number]['source']

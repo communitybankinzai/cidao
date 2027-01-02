@@ -30,6 +30,7 @@ function sourceLabel(r: { external_source: string; external_source_id: string })
   if (r.external_source === 'inzainet') return 'いんざいネット.com'
   if (r.external_source === 'inzai-library') return '印西市立図書館'
   if (r.external_source === 'inzai-koureisha') return '高齢者就労支援センター'
+  if (r.external_source === 'inzai-kosodate-otayori') return '子育て拠点のおたより'
   if (r.external_source === 'ai-collect-chatgpt') return 'AI収集（ChatGPT）'
   if (r.external_source_id.startsWith('chiicomi:')) return 'ちいき新聞'
   if (r.external_source_id.startsWith('goguynet:')) return '号外NET'

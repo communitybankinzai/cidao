@@ -21,6 +21,7 @@ const SOURCE_LABEL: Record<string, string> = {
   inzainet: 'いんざいネット.comのイベント（自動）',
   'inzai-library': '市立図書館の催し（自動）',
   'inzai-koureisha': '高齢者就労支援センターの講習（自動）',
+  'inzai-kosodate-otayori': '子育て拠点のおたより（自動）',
   'cocola-image-scan': 'チラシ画像の読み取り',
 }
 

@@ -2,13 +2,15 @@
 //
 // 印西市の児童館・子育て支援センターが毎月出す『おたより』（PDF）を AI で読み取り、
 // 催しを CiDAO の events に external_source='inzai-kosodate-otayori' で入れる。
-// 日付・時刻・場所がそろっているものは公開（open）、欠けや曜日の食い違いがあるものは下書き（draft）。
+// 載せるのは講座・行事だけ（定例のあそび・専門職の来館日や相談日は載せず、件数を実行記録に残す）。
+// 最初の1巡（掲載中の PDF を読み切るまで）は全部下書き。その後は、日付・時刻・場所がそろっているものを公開（open）、
+// 欠けや曜日の食い違いがあるものは下書き（draft）。管理画面の「自動公開を止める」でも下書きになる。
 // 1回に読む PDF は上限つき（既定 4 本）。残りは翌日以降の実行で読む。解析本体は src/lib/kosodate-otayori/。
 //
 // 認証: Authorization: Bearer <CRON_SECRET>（他の cron と同じ）。
 // ?dry=1 で events への書き込みと通知なし（AI の読み取り・費用の記録・実行記録は行う。読んだ印にはしない）。
 // 環境変数: CRON_SECRET / NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / INGEST_BOT_MEMBER_ID / ANTHROPIC_API_KEY
-//           任意: OTAYORI_EVENT_SCAN_MODEL（既定は Instagram の読み取りと同じ）/ OTAYORI_EVENT_SCAN_BUDGET_JPY（月の上限・既定 500）
+//           任意: OTAYORI_EVENT_SCAN_MODEL（既定は Instagram の読み取りと同じ）/ OTAYORI_EVENT_SCAN_BUDGET_JPY（月の上限・既定 800）
 //                 OTAYORI_EVENT_SCAN_MAX_PDFS（1回の本数・既定 4）/ OTAYORI_EVENT_AUTO_PUBLISH（off なら全部下書き）
 
 import { randomUUID } from 'node:crypto'
@@ -16,14 +18,16 @@ import { NextResponse } from 'next/server'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { estimateCost, unavailableCost } from '@/lib/ai/pricing'
 import { isCronAuthorized } from '@/lib/cron-auth'
+import { isSiteAutoPublishStopped } from '@/lib/event-sync/auto-publish'
 import { notifySiteAutoPublished } from '@/lib/event-sync/notify-auto-published'
 import { recordSyncRun } from '@/lib/event-sync/record-run'
 import { monthStartJstIso } from '@/lib/instagram-events/db-supabase'
-import { DEFAULT_BUDGET_JPY, DEFAULT_SCAN_MODEL } from '@/lib/instagram-events/sync'
+import { DEFAULT_SCAN_MODEL } from '@/lib/instagram-events/sync'
 import { describeScanCap, resolveScanCap } from '@/lib/promo-scan-throttle'
 import { recordApiUsage } from '@/lib/talent-bank/usage'
 import {
   DEFAULT_MAX_PDFS_PER_RUN,
+  DEFAULT_OTAYORI_BUDGET_JPY,
   OTAYORI_SCAN_PURPOSE,
   OTAYORI_SOURCE,
   emptyOtayoriResult,
@@ -86,7 +90,7 @@ async function handle(request: Request) {
     async listPdfHistory() {
       const { data, error } = await supabase
         .from('event_sync_runs')
-        .select('read_pdfs:detail->read_pdfs, failed_pdfs:detail->failed_pdfs')
+        .select('read_pdfs:detail->read_pdfs, failed_pdfs:detail->failed_pdfs, first_round_done:detail->first_round_done')
         .eq('source', OTAYORI_SOURCE)
         .eq('dry_run', false)
         .order('started_at', { ascending: false })
@@ -94,11 +98,13 @@ async function handle(request: Request) {
       if (error) throw new Error(`listPdfHistory: ${error.message}`)
       const read: string[] = []
       const failed: string[] = []
-      for (const r of (data ?? []) as { read_pdfs: unknown; failed_pdfs: unknown }[]) {
+      let firstRoundDone = false
+      for (const r of (data ?? []) as { read_pdfs: unknown; failed_pdfs: unknown; first_round_done: unknown }[]) {
+        if (r.first_round_done === true) firstRoundDone = true
         if (Array.isArray(r.read_pdfs)) read.push(...r.read_pdfs.filter((k): k is string => typeof k === 'string'))
         if (Array.isArray(r.failed_pdfs)) failed.push(...r.failed_pdfs.filter((k): k is string => typeof k === 'string'))
       }
-      return { read, failed }
+      return { read, failed, firstRoundDone }
     },
     async listFutureEvents(fromDate: string) {
       const rows: OtayoriOtherEvent[] = []
@@ -149,21 +155,24 @@ async function handle(request: Request) {
 
   const dryRun = new URL(request.url).searchParams.get('dry') === '1'
   const model = process.env.OTAYORI_EVENT_SCAN_MODEL || DEFAULT_SCAN_MODEL
-  const budgetJpy = numberEnv('OTAYORI_EVENT_SCAN_BUDGET_JPY', DEFAULT_BUDGET_JPY)
+  const budgetJpy = numberEnv('OTAYORI_EVENT_SCAN_BUDGET_JPY', DEFAULT_OTAYORI_BUDGET_JPY)
   // 無料分が足りなくなりそうなときは、読む本数を段階的に減らす（0 本なら読まずに記録だけ残す）
   const scanCap = await resolveScanCap(process.env, numberEnv('OTAYORI_EVENT_SCAN_MAX_PDFS', DEFAULT_MAX_PDFS_PER_RUN))
   console.log('[kosodate-otayori-sync] scan cap:', describeScanCap(scanCap))
   const startedAt = new Date()
+  // 管理画面の「自動公開を止める」か、環境変数のどちらかで全部下書きになる
+  const autoPublishStopped = process.env.OTAYORI_EVENT_AUTO_PUBLISH === 'off' || (await isSiteAutoPublishStopped(supabase, OTAYORI_SOURCE))
 
   let result: OtayoriResult
   try {
     result = await syncKosodateOtayori(db, {
       apiKey, botMemberId, dryRun, model, budgetJpy, maxPdfs: scanCap.cap,
-      autoPublishStopped: process.env.OTAYORI_EVENT_AUTO_PUBLISH === 'off',
+      autoPublishStopped,
       log: (m) => console.warn('[kosodate-otayori-sync]', m),
     })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
+    // 失敗した回の firstRoundDone は false。過去の回の true は listPdfHistory が拾うので消えない
     result = { ...emptyOtayoriResult(dryRun, budgetJpy), ok: false, errors: [message] }
     console.error('[kosodate-otayori-sync] failed:', message)
   }
@@ -171,6 +180,7 @@ async function handle(request: Request) {
   if (scanCap.state === 'reduced' || scanCap.state === 'paused') result.skipped.unshift(describeScanCap(scanCap).replace(/枚/g, '本').replace('画像の', 'PDF の'))
   await recordSyncRun(supabase, OTAYORI_SOURCE, startedAt, result, {
     read_pdfs: result.readPdfs, failed_pdfs: result.failedPdfs, pending: result.pending,
+    first_round_done: result.firstRoundDone, excluded: result.excluded, excluded_titles: result.excludedTitles,
     scanCap, costJpy: result.costJpy, budget: result.budget, model,
   })
   await notifySiteAutoPublished(supabase, OTAYORI_SOURCE, startedAt, { dryRun, inserted: result.inserted.length, tag: 'kosodate-otayori-sync' })

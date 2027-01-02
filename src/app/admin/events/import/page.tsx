@@ -33,7 +33,7 @@ export default async function AdminEventImportPage() {
   const monthStartJst = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Tokyo' }))
   monthStartJst.setDate(1)
   monthStartJst.setHours(0, 0, 0, 0)
-  const [{ data: cosmosRuns }, cosmosCandidates, { data: scanUsage }, { data: cityRuns }, { data: igRuns }, { data: igUsage }, igPause, { data: igAccountRuns }, { data: bighopRuns }, { data: aiCollectRuns }, { data: inzainetRuns }, { data: libraryRuns }, { data: koureishaRuns }] = await Promise.all([
+  const [{ data: cosmosRuns }, cosmosCandidates, { data: scanUsage }, { data: cityRuns }, { data: igRuns }, { data: igUsage }, igPause, { data: igAccountRuns }, { data: bighopRuns }, { data: aiCollectRuns }, { data: inzainetRuns }, { data: libraryRuns }, { data: koureishaRuns }, { data: otayoriRuns }] = await Promise.all([
     supabase
       .from('event_sync_runs')
       .select('id, started_at, finished_at, ok, dry_run, fetched, inserted, updated, unchanged, duplicates, skipped, errors, detail')
@@ -90,6 +90,12 @@ export default async function AdminEventImportPage() {
       .from('event_sync_runs')
       .select('id, started_at, finished_at, ok, dry_run, fetched, inserted, updated, unchanged, duplicates, skipped, errors, detail')
       .eq('source', 'inzai-koureisha')
+      .order('started_at', { ascending: false })
+      .limit(8),
+    supabase
+      .from('event_sync_runs')
+      .select('id, started_at, finished_at, ok, dry_run, fetched, inserted, updated, unchanged, duplicates, skipped, errors, detail')
+      .eq('source', 'inzai-kosodate-otayori')
       .order('started_at', { ascending: false })
       .limit(8),
   ])
@@ -149,7 +155,7 @@ export default async function AdminEventImportPage() {
           <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2">
             <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">サイトの取り込みの自動公開</p>
             <p className="text-xs text-slate-500">
-              下の6つのサイトから取り込んだ催しは、欠けが無ければそのまま公開します。題名や会場が読めない・終わった・半年より先の催しは下書きに止め、「確認待ちの候補」に出します。
+              下の7つのサイトから取り込んだ催しは、欠けが無ければそのまま公開します。題名や会場が読めない・終わった・半年より先の催しは下書きに止め、「確認待ちの候補」に出します。
               おかしな取り込みが続くときは「自動公開を止める」を押すと、その取り込み元は再開するまで下書きで入ります（すでに公開したものは「見送り」で外せます）。
             </p>
             <ul className="flex flex-wrap gap-2 text-xs">
@@ -182,6 +188,8 @@ export default async function AdminEventImportPage() {
           <InzaiBunkaSyncRuns runs={(libraryRuns ?? []) as SyncRunRow[]} subject="図書館のサイト" unit="件" />
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 pt-2">高齢者就労支援センター（毎朝 06:55・受付中の講習。締切後と初回を過ぎたものは除く）</p>
           <InzaiBunkaSyncRuns runs={(koureishaRuns ?? []) as SyncRunRow[]} subject="実施スケジュール" unit="件" />
+          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 pt-2">子育て拠点のおたより（毎朝 06:05・PDF を AI で読み取り。講座・行事だけ。最初の1巡は下書き）</p>
+          <InzaiBunkaSyncRuns runs={(otayoriRuns ?? []) as SyncRunRow[]} subject="おたよりの PDF" unit="件" />
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 pt-2">AI収集（ChatGPT から受け口 /api/events/candidates へ送られた候補）</p>
           <p className="text-xs text-slate-500">
             ウェブ上の告知を外部の AI が集めて送ったものです。必ず確認待ちで入り、公開するまで会員には見えず、通知も出ません。公開中の催しの変更・中止の知らせは ⚠ で出ます（自動では書き換えません）。

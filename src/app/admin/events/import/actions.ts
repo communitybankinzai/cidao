@@ -177,8 +177,8 @@ export async function importScannedEvents(items: ImportItem[]): Promise<ImportRe
 // 下書きは RLS 上、作った bot 以外には見えないので、運営確認のうえ service_role で読み書きする。
 // ---------------------------------------------------------------------------
 
-/** 自動取り込みが「下書き候補」として入れる取り込み元（号外NET・ちいき新聞＝goguynet-cosmos、市サイト＝inzai-city-calendar、Instagram #印西＝instagram-hashtag、いんざい市民スクール＝inzai-shimin-school、BIG HOP＝bighop、いんざいネット.com＝inzainet、印西市立図書館＝inzai-library、高齢者就労支援センター＝inzai-koureisha、外部AIの収集＝ai-collect-chatgpt） */
-const CANDIDATE_SOURCES = ['goguynet-cosmos', 'inzai-city-calendar', 'instagram-hashtag', 'instagram-account', 'inzai-shimin-school', 'bighop', 'inzainet', 'inzai-library', 'inzai-koureisha', 'ai-collect-chatgpt'] as const
+/** 自動取り込みが「下書き候補」として入れる取り込み元（号外NET・ちいき新聞＝goguynet-cosmos、市サイト＝inzai-city-calendar、Instagram #印西＝instagram-hashtag、いんざい市民スクール＝inzai-shimin-school、BIG HOP＝bighop、いんざいネット.com＝inzainet、印西市立図書館＝inzai-library、高齢者就労支援センター＝inzai-koureisha、子育て拠点のおたより＝inzai-kosodate-otayori、外部AIの収集＝ai-collect-chatgpt） */
+const CANDIDATE_SOURCES = ['goguynet-cosmos', 'inzai-city-calendar', 'instagram-hashtag', 'instagram-account', 'inzai-shimin-school', 'bighop', 'inzainet', 'inzai-library', 'inzai-koureisha', 'inzai-kosodate-otayori', 'ai-collect-chatgpt'] as const
 
 function serviceClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? ''

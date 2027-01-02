@@ -12,20 +12,22 @@ import { jstLocalToUtcIso } from '@/lib/datetime'
 import { decideSiteAutoPublish } from '@/lib/event-sync/auto-publish'
 import { weekdayMatches } from '@/lib/event-scan-rows'
 import { autoPublishMark, type AutoPublishDecision } from '@/lib/instagram-events/auto-publish'
-import { DEFAULT_BUDGET_JPY, DEFAULT_SCAN_MODEL, findDuplicateByPlaceTime, toAIUsage } from '@/lib/instagram-events/sync'
+import { DEFAULT_SCAN_MODEL, findDuplicateByPlaceTime, toAIUsage } from '@/lib/instagram-events/sync'
 import { isSimilarTitle, normalizeTitle, todayJst, type EventRow, type OtherEventRow, type SyncOptions, type SyncResult } from '@/lib/inzai-bunka/sync'
 import type { AIUsage } from '@/lib/ai/types'
-import { extractFromOtayori, type OtayoriDocument, type OtayoriEvent, type OtayoriExtract } from './extract'
+import { extractFromOtayori, type OtayoriDocument, type OtayoriEvent, type OtayoriExtract, type OtayoriKind } from './extract'
 import { OTAYORI_GUIDE_URL, OTAYORI_LIST_URL, parseFacilityNames, parseOtayoriList, type Issue, type OtayoriPdf } from './page'
 
 export const OTAYORI_SOURCE = 'inzai-kosodate-otayori'
 export const OTAYORI_SCAN_PURPOSE = 'event_scan_otayori'
 /** 1回の実行で読む PDF の本数（環境変数 OTAYORI_EVENT_SCAN_MAX_PDFS で変えられる） */
 export const DEFAULT_MAX_PDFS_PER_RUN = 4
+/** 月の読み取り費用の上限（円）の既定 */
+export const DEFAULT_OTAYORI_BUDGET_JPY = 800
 /** 1回の実行に使える時間（ms）。route.ts の maxDuration 300 秒より短くする */
 export const DEFAULT_TIME_BUDGET_MS = 285_000
-/** 残り時間がこれより短ければ、新しい PDF は読み始めない */
-const MIN_READ_MS = 100_000
+/** 残り時間がこれより短ければ AI を呼ばず、次の回へ回す（途中で打ち切ると、結果が残らず費用だけかかる） */
+export const MIN_AI_MS = 220_000
 /** この回数読めなかった PDF はあきらめる */
 export const MAX_CONTENT_FAILURES = 3
 /** 1本に数分かかるので、上限の本数は同時に読む */
@@ -49,7 +51,8 @@ export type OtayoriDb = {
   /** このおたより取り込みで入った行の external_source_id */
   listExistingSourceIds(): Promise<string[]>
   /** 過去の本実行の記録。failed は失敗した回数ぶん同じ名前が並ぶ */
-  listPdfHistory(): Promise<{ read: string[]; failed: string[] }>
+  /** firstRoundDone＝最初の1巡（掲載中の PDF を読み切る）が済んでいる */
+  listPdfHistory(): Promise<{ read: string[]; failed: string[]; firstRoundDone: boolean }>
   /** fromDate（JST の日付）以降の全イベント（重複判定用） */
   listFutureEvents(fromDate: string): Promise<OtayoriOtherEvent[]>
   monthCostJpy(): Promise<number>
@@ -73,6 +76,11 @@ export type OtayoriResult = SyncResult & {
   /** 今回読み終えた PDF（event_sync_runs.detail.read_pdfs に残す） */
   readPdfs: string[]
   failedPdfs: string[]
+  /** 最初の1巡が済んだか（event_sync_runs.detail.first_round_done に残す。済むまでは全部下書き） */
+  firstRoundDone: boolean
+  /** 種類ごとの、載せなかった件数と題名 */
+  excluded: Record<ExcludedKind, number>
+  excludedTitles: string[]
   /** 今月号以降で、まだ読んでいない本数（今回の後に残る分） */
   pending: number
   costJpy: number
@@ -87,6 +95,7 @@ export function emptyOtayoriResult(dryRun: boolean, limitJpy: number): OtayoriRe
     fetched: { list: 0, details: 0, detailFailed: 0, calendar: 0, merged: 0, future: 0 },
     inserted: [], updated: [], unchanged: 0, skipped: [], duplicates: [], errors: [], dryRun,
     readPdfs: [], failedPdfs: [], pending: 0, costJpy: 0,
+    firstRoundDone: false, excluded: { regular_play: 0, expert_visit: 0, other: 0 }, excludedTitles: [],
     budget: { monthBeforeJpy: 0, limitJpy, exhausted: false },
   }
 }
@@ -179,6 +188,36 @@ export function shortFacility(facility: string): string {
 }
 
 const ROUTINE_RE = /^(自由来館|自由利用|開館|休館|振替休館|年末年始)/
+
+export type ExcludedKind = Exclude<OtayoriKind, 'program'>
+
+export const EXCLUDED_KIND_LABEL: Record<ExcludedKind, string> = {
+  regular_play: '定例のあそび',
+  expert_visit: '専門職の来館日・相談日',
+  other: 'その他',
+}
+
+/** 題名にこの語があれば、AI が講座・行事と答えても載せない（AI の分類だけに頼らないための保険） */
+export const EXCLUDE_TITLE_WORDS: Record<Exclude<ExcludedKind, 'other'>, readonly string[]> = {
+  expert_visit: ['相談', '訪問', 'がいます', '来館', '来園', 'コンシェルジュ'],
+  regular_play: ['ひろば', '広場', '開放', '砂あそび', '砂遊び', '自由あそび', '自由遊び', 'クラフト'],
+}
+
+/** 載せないものなら種類を返す。載せる（講座・行事）なら null */
+export function excludedKindOf(title: string, facility: string, kind: OtayoriKind | undefined): ExcludedKind | null {
+  if (kind !== 'program') return kind === 'regular_play' || kind === 'expert_visit' ? kind : 'other'
+  // 「りんりんひろば」「わくわくぽかぽか広場」のような施設の名前は、語の判定から外す
+  const inside = /[（(]([^）)]*)[）)]/.exec(facility)?.[1] ?? ''
+  let t = title.normalize('NFKC')
+  for (const name of [facility, shortFacility(facility), inside.replace(/^(印西市立|私立)/, '')]) {
+    const n = name.normalize('NFKC')
+    if (n.length >= 3) t = t.split(n).join('')
+  }
+  for (const k of ['expert_visit', 'regular_play'] as const) {
+    if (EXCLUDE_TITLE_WORDS[k].some((w) => t.includes(w))) return k
+  }
+  return null
+}
 
 /** 施設の呼び名一覧（他の経路の催しの「場所」と突き合わせる） */
 export function facilityKeys(facility: string, address: string): string[] {
@@ -392,7 +431,7 @@ export async function syncKosodateOtayori(db: OtayoriDb, opts: OtayoriOptions): 
   const today = todayJst(now)
   const dryRun = !!opts.dryRun
   const model = opts.model ?? DEFAULT_SCAN_MODEL
-  const limitJpy = opts.budgetJpy ?? DEFAULT_BUDGET_JPY
+  const limitJpy = opts.budgetJpy ?? DEFAULT_OTAYORI_BUDGET_JPY
   const maxPdfs = opts.maxPdfs ?? DEFAULT_MAX_PDFS_PER_RUN
   const extract = opts.extract ?? extractFromOtayori
   const delayMs = opts.retryDelayMs ?? 2000
@@ -416,7 +455,11 @@ export async function syncKosodateOtayori(db: OtayoriDb, opts: OtayoriOptions): 
   }
 
   // 2. 読む PDF を決める
-  const queue = selectPdfs(pdfs, today, await db.listExistingSourceIds(), await db.listPdfHistory())
+  const history = await db.listPdfHistory()
+  const queue = selectPdfs(pdfs, today, await db.listExistingSourceIds(), history)
+  // 最初の1巡は下書きで止める（事業主が中身を確かめる）。掲載中の PDF を読み切った次の回から公開する
+  const firstRound = !history.firstRoundDone
+  result.firstRoundDone = history.firstRoundDone || (queue.length === 0 && history.read.length > 0)
   result.fetched.calendar = queue.length
   result.pending = queue.length
   if (queue.length === 0 || maxPdfs <= 0) return result
@@ -443,6 +486,10 @@ export async function syncKosodateOtayori(db: OtayoriDb, opts: OtayoriOptions): 
 
     const got = await fetchPdf(fetchFn, pdf.url, delayMs)
     if (!got.ok) return fail(got.kind, got.reason)
+    if (deadline - Date.now() < MIN_AI_MS) {
+      result.skipped.push(`${who} 時間が足りないため次の回へ回す（AI は呼んでいない）`)
+      return
+    }
     const rr = await extract(opts.apiKey, got.base64, { model, facility: pdf.facility, issue: pdf.issue, timeoutMs: Math.max(1000, deadline - Date.now()) })
     if (rr.usage || !rr.ok) {
       const cost = await db.recordUsage({ model, usage: rr.usage ? toAIUsage(rr.usage) : null, error: rr.ok ? null : rr.reason })
@@ -468,6 +515,13 @@ export async function syncKosodateOtayori(db: OtayoriDb, opts: OtayoriOptions): 
       return
     }
     result.fetched.merged += doc.events.length
+    const skippedKinds: Record<ExcludedKind, number> = { regular_play: 0, expert_visit: 0, other: 0 }
+    const exclude = (k: ExcludedKind, title: string, month: number, day: number) => {
+      skippedKinds[k]++
+      result.excluded[k]++
+      result.excludedTitles.push(`${EXCLUDED_KIND_LABEL[k]} ${month}/${day} ${title}（${shortFacility(pdf.facility || doc.facility_name || pdf.key)}）`)
+    }
+    for (const x of doc.excluded ?? []) exclude(excludedKindOf(x.title, '', x.kind) ?? 'other', x.title, x.month, x.day)
 
     // ここから insert の直前まで await が無い（並行して読んだ PDF と二重に積まないため）
     const picked: Candidate[] = []
@@ -483,6 +537,15 @@ export async function syncKosodateOtayori(db: OtayoriDb, opts: OtayoriOptions): 
       if (ROUTINE_RE.test(c.rawTitle)) {
         result.skipped.push(`${who} 開館・休館の予定: ${c.rawTitle}`)
         continue
+      }
+      const kind = excludedKindOf(c.rawTitle, pdf.facility || (doc.facility_name ?? ''), e.kind)
+      if (kind) {
+        exclude(kind, c.rawTitle, e.month, e.day)
+        continue
+      }
+      if (firstRound && c.decision.publish) {
+        c.decision = { publish: false, reason: '最初の1巡は下書き' }
+        c.row.status = 'draft'
       }
       if (todayJst(new Date(c.row.end_at)) < today) {
         result.skipped.push(`${c.row.title}（${c.date}）は過去`)
@@ -500,6 +563,10 @@ export async function syncKosodateOtayori(db: OtayoriDb, opts: OtayoriOptions): 
       }
       c.row.external_source_id = `otayori:${pdf.key}:${++seq}`
       picked.push(c)
+    }
+    const left = (Object.keys(skippedKinds) as ExcludedKind[]).filter((k) => skippedKinds[k] > 0)
+    if (left.length > 0) {
+      result.skipped.push(`${who} 載せなかった: ${left.map((k) => `${EXCLUDED_KIND_LABEL[k]} ${skippedKinds[k]}件`).join('・')}`)
     }
     // 並行して読んでいる PDF の重複判定に見えるよう、先に一覧へ足す
     for (const c of picked) {
@@ -523,7 +590,7 @@ export async function syncKosodateOtayori(db: OtayoriDb, opts: OtayoriOptions): 
 
   await Promise.all(
     Array.from({ length: Math.min(READ_CONCURRENCY, targets.length) }, async () => {
-      while (next < targets.length && !apiDown && !result.budget.exhausted && deadline - Date.now() >= MIN_READ_MS) {
+      while (next < targets.length && !apiDown && !result.budget.exhausted && deadline - Date.now() >= MIN_AI_MS) {
         const pdf = targets[next++]
         try {
           await readOne(pdf)
@@ -535,6 +602,7 @@ export async function syncKosodateOtayori(db: OtayoriDb, opts: OtayoriOptions): 
   )
 
   result.pending = queue.length - result.readPdfs.length
+  result.firstRoundDone = history.firstRoundDone || (result.pending === 0 && (result.readPdfs.length > 0 || history.read.length > 0))
   if (result.readPdfs.length === 0 && result.fetched.detailFailed > 0 && result.errors.length === 0) {
     result.errors.push('今回は PDF を1本も読めなかった（内容は skipped を参照）')
   }

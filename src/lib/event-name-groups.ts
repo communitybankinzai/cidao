@@ -47,6 +47,7 @@ export function eventSourceLabel(externalSource: string | null | undefined): str
     case 'inzainet': return 'いんざいネット.com'
     case 'inzai-library': return '印西市立図書館'
     case 'inzai-koureisha': return '高齢者就労支援センター'
+    case 'inzai-kosodate-otayori': return '子育て拠点のおたより'
     default: return 'その他の情報元'
   }
 }

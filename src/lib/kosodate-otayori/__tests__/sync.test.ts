@@ -2,9 +2,13 @@ import { describe, expect, it, vi } from 'vitest'
 import type { OtayoriDocument, OtayoriEvent, OtayoriExtract } from '../extract'
 import { OTAYORI_GUIDE_URL, OTAYORI_LIST_URL, type OtayoriPdf } from '../page'
 import {
+  DEFAULT_OTAYORI_BUDGET_JPY,
+  EXCLUDE_TITLE_WORDS,
+  MIN_AI_MS,
   OTAYORI_SOURCE,
   capacityOf,
   dateFromIssue,
+  excludedKindOf,
   feeOf,
   selectPdfs,
   shortFacility,
@@ -23,7 +27,7 @@ const DOC = { facility_name: 'そうふけ児童館', address: '印西市原3-4'
 const NOW = new Date('2027-01-02T06:15:00+09:00')
 
 const ev = (over: Partial<OtayoriEvent> = {}): OtayoriEvent => ({
-  title: '★ベビーマッサージ', month: 1, day: 22, end_month: 0, end_day: 0, weekday: '金', start_time: '10:00', end_time: '11:00',
+  kind: 'program', title: '★ベビーマッサージ', month: 1, day: 22, end_month: 0, end_day: 0, weekday: '金', start_time: '10:00', end_time: '11:00',
   place: '子育てルーム', offsite: false, target: '1歳未満の子と保護者', capacity: 8, capacity_text: '8組（先着順）', fee: 300,
   fee_text: 'オイル代300円', application_required: 'yes', application: '1/5 9:00〜1/19 12:00', summary: 'オイルを使ったマッサージ。', ...over,
 })
@@ -96,6 +100,12 @@ describe('読む PDF の選び方', () => {
     expect(got.map((x) => x.key)).toEqual(['c'])
   })
 
+  it('過ぎた月の号は読まず、先に出た翌月号は読む', () => {
+    const q = (key: string, year: number, month: number): OtayoriPdf => ({ key, url: '', facility: '', issue: { year, month } })
+    const got = selectPdfs([q('dec', 2026, 12), q('jan', 2027, 1), q('feb', 2027, 2)], '2027-01-31', [], { read: [], failed: [] })
+    expect(got.map((x) => x.key)).toEqual(['feb', 'jan'])
+  })
+
   it('失敗したものは後ろに回す', () => {
     expect(selectPdfs(pdfs, '2027-01-02', [], { read: [], failed: ['a'] }).map((x) => x.key)).toEqual(['c', 'b', 'd', 'a'])
   })
@@ -118,11 +128,11 @@ const usage = { input_tokens: 10, output_tokens: 10 } as never
 const docOf = (events: OtayoriEvent[]): OtayoriDocument => ({ facility_name: '', address: '', issue_year: 2027, issue_month: 1, events })
 const extractOf = (events: OtayoriEvent[]) => vi.fn<OtayoriExtract>(async () => ({ ok: true, data: docOf(events), usage }))
 
-function fakeDb(over: { others?: OtayoriOtherEvent[]; read?: string[]; cost?: number } = {}) {
+function fakeDb(over: { others?: OtayoriOtherEvent[]; read?: string[]; cost?: number; firstRoundDone?: boolean } = {}) {
   const inserted: OtayoriRow[][] = []
   const db: OtayoriDb = {
     listExistingSourceIds: async () => [],
-    listPdfHistory: async () => ({ read: over.read ?? [], failed: [] }),
+    listPdfHistory: async () => ({ read: over.read ?? [], failed: [], firstRoundDone: over.firstRoundDone ?? true }),
     listFutureEvents: async () => [...(over.others ?? [])],
     monthCostJpy: async () => over.cost ?? 0,
     insertMany: vi.fn(async (rows: OtayoriRow[]) => { inserted.push(rows) }),
@@ -164,7 +174,8 @@ describe('取り込みの流れ', () => {
 
   it('今月の費用が上限なら読まない', async () => {
     const extract = extractOf([ev()])
-    const r = await syncKosodateOtayori(fakeDb({ cost: 500 }).db, { ...base, extract })
+    expect(DEFAULT_OTAYORI_BUDGET_JPY).toBe(800)
+    const r = await syncKosodateOtayori(fakeDb({ cost: 800 }).db, { ...base, extract })
     expect(extract).not.toHaveBeenCalled()
     expect(r.budget.exhausted).toBe(true)
   })
@@ -244,5 +255,95 @@ describe('取り込みの流れ', () => {
     const empty = (async () => new Response('<p>工事中</p>')) as typeof fetch
     const r = await syncKosodateOtayori(fakeDb().db, { ...base, fetchFn: empty, extract: extractOf([]) })
     expect(r.ok).toBe(false)
+  })
+})
+
+describe('載せるのは講座・行事だけ', () => {
+  it('AI が講座・行事と答えても、題名に決まった語があれば載せない', () => {
+    for (const [kind, words] of Object.entries(EXCLUDE_TITLE_WORDS)) {
+      for (const w of words) expect(excludedKindOf(`テスト${w}の日`, FACILITY, 'program')).toBe(kind)
+    }
+    expect(excludedKindOf('助産師がいます', FACILITY, 'program')).toBe('expert_visit')
+    expect(excludedKindOf('あかちゃんひろば（節分あそび）', FACILITY, 'program')).toBe('regular_play')
+    expect(excludedKindOf('簡単クラフト「写真でオニ（鬼）さん」', FACILITY, 'program')).toBe('regular_play')
+    expect(excludedKindOf('ベビーマッサージ', FACILITY, 'program')).toBeNull()
+  })
+
+  it('施設の名前の「ひろば」「広場」では外さない', () => {
+    expect(excludedKindOf('りんりんひろば 誕生会', 'りんりんひろば（私立銀の鈴保育園）', 'program')).toBeNull()
+    expect(excludedKindOf('わくわくぽかぽか広場の節分会', 'わくわくぽかぽか広場（大森保健センター）', 'program')).toBeNull()
+  })
+
+  it('種類が講座・行事でないもの・種類が無いものは載せない', () => {
+    expect(excludedKindOf('簡単クラフト', FACILITY, 'regular_play')).toBe('regular_play')
+    expect(excludedKindOf('ベビーマッサージ', FACILITY, 'other')).toBe('other')
+    expect(excludedKindOf('ベビーマッサージ', FACILITY, undefined)).toBe('other')
+  })
+
+  it('載せなかった件数を種類ごとに残す', async () => {
+    const { db, inserted } = fakeDb()
+    const extract = vi.fn<OtayoriExtract>(async () => ({
+      ok: true,
+      usage,
+      data: {
+        ...docOf([ev(), ev({ title: '工作ひろば「プラ板」', day: 28, weekday: '木' })]),
+        excluded: [
+          { title: '砂あそび', month: 1, day: 8, kind: 'regular_play' },
+          { title: '助産師がいます', month: 1, day: 7, kind: 'expert_visit' },
+          { title: '子育てコンシェルジュ訪問日', month: 1, day: 6, kind: 'expert_visit' },
+        ],
+      },
+    }))
+    const r = await syncKosodateOtayori(db, { ...base, extract, maxPdfs: 1 })
+    expect(inserted[0]).toHaveLength(1)
+    expect(r.excluded).toEqual({ regular_play: 2, expert_visit: 2, other: 0 })
+    expect(r.excludedTitles).toHaveLength(4)
+    expect(r.skipped.join()).toContain('定例のあそび 2件・専門職の来館日・相談日 2件')
+  })
+})
+
+describe('最初の1巡', () => {
+  it('済むまでは全部下書き。読み切った回で済みになる', async () => {
+    const first = fakeDb({ firstRoundDone: false })
+    const r1 = await syncKosodateOtayori(first.db, { ...base, extract: extractOf([ev()]), maxPdfs: 1 })
+    expect(first.inserted[0][0].status).toBe('draft')
+    expect(r1.inserted[0]).toContain('最初の1巡は下書き')
+    expect(r1.firstRoundDone).toBe(false)
+    const last = fakeDb({ firstRoundDone: false, read: ['kogituneR9.1'] })
+    const r2 = await syncKosodateOtayori(last.db, { ...base, extract: extractOf([ev()]) })
+    expect(last.inserted[0][0].status).toBe('draft')
+    expect(r2.firstRoundDone).toBe(true)
+  })
+
+  it('済んだ後は公開する', async () => {
+    const { db, inserted } = fakeDb({ firstRoundDone: true })
+    await syncKosodateOtayori(db, { ...base, extract: extractOf([ev()]), maxPdfs: 1 })
+    expect(inserted[0][0].status).toBe('open')
+  })
+
+  it('読めなかった回・読まなかった回は済みにしない', async () => {
+    const failed = await syncKosodateOtayori(fakeDb({ firstRoundDone: false }).db, {
+      ...base, extract: vi.fn<OtayoriExtract>(async () => ({ ok: false, kind: 'api', reason: '529', usage: null })),
+    })
+    expect(failed.firstRoundDone).toBe(false)
+    const paused = await syncKosodateOtayori(fakeDb({ firstRoundDone: false }).db, { ...base, extract: extractOf([]), maxPdfs: 0 })
+    expect(paused.firstRoundDone).toBe(false)
+  })
+})
+
+describe('時間が足りないとき', () => {
+  it('AI を呼ばず、次の回へ回す（費用をかけない）', async () => {
+    const extract = extractOf([ev()])
+    const { db } = fakeDb()
+    const r = await syncKosodateOtayori(db, { ...base, extract, timeBudgetMs: MIN_AI_MS - 1000 })
+    expect(extract).not.toHaveBeenCalled()
+    expect(db.recordUsage).not.toHaveBeenCalled()
+    expect(r).toMatchObject({ ok: true, readPdfs: [], failedPdfs: [], pending: 2 })
+  })
+
+  it('AI に渡す打ち切り時間は 220 秒以上', async () => {
+    const extract = extractOf([])
+    await syncKosodateOtayori(fakeDb().db, { ...base, extract })
+    for (const call of extract.mock.calls) expect(call[2].timeoutMs).toBeGreaterThanOrEqual(MIN_AI_MS)
   })
 })
