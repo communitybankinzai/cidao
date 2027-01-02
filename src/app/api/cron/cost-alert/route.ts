@@ -31,9 +31,24 @@
 //   SHARED_CREDIT_EXPIRING_USD / _AT   : 期限つきクレジット（プロモーションクレジットなど）の残高と失効日時（任意・両方そろえる）。
 //                                       失効後は有料分だけで数え、失効の 14・7・3・1 日前に予告する
 //   詳細は src/lib/cost-alert-shared.ts
+//
+// 毎月付く無料分（プロモーションクレジット）の使い具合（2027-01-02 追加・任意）:
+//   毎月 15 日ごろに $200 の無料分が付き、消費はそこから先に引かれる。CREDIT_BASELINE_* の引き算はこれを知らず、
+//   2026-12-10 から毎朝マイナスの誤報を出した。PROMO_* があるあいだは、CiDAO 分の引き算（下の 1.）を止め、
+//   「その回に組織全体で使った額」が警告ライン以上のときだけ警告する。付与日の当日は、月に1回の確認の知らせを出す。
+//   PROMO_MONTHLY_USD / PROMO_GRANT_DAY : 無料分の額（USD）と付与日（UTC の日）。両方そろったときだけ有効
+//   PROMO_ALERT_SPENT_USD              : その回の消費がこの額以上で警告（既定は無料分の 75%）
+//   詳細は src/lib/cost-alert-promo.ts
 
 import { NextResponse } from 'next/server'
 import { normalizeMailFrom } from '@/lib/mail'
+import {
+  buildPromoAlertLines,
+  buildPromoGrantCheckLines,
+  evaluatePromo,
+  promoCycleStart,
+  readPromoConfig,
+} from '@/lib/cost-alert-promo'
 import {
   buildSharedCreditAlertLines,
   buildSharedCreditExpiryLines,
@@ -258,8 +273,40 @@ export async function GET(request: Request) {
   let spent: number | null = null
   let orgSpent: number | null = null
 
+  // 0. 毎月付く無料分の使い具合（2027-01-02 追加）。設定が正しく入っているあいだは、下の 1. の引き算をしない
+  const promoState = readPromoConfig(process.env)
+  let promo: Record<string, unknown> = { status: promoState.status }
+  if (promoState.status === 'invalid') {
+    alerts.push(`毎月の無料クレジットの設定が正しくありません（見張れていません）: ${promoState.reason}`)
+    promo = { status: 'invalid', reason: promoState.reason }
+  } else if (promoState.status === 'ok') {
+    try {
+      const spentUsd = await fetchOrgSpentSince(adminKey, promoCycleStart(promoState.config.grantDay))
+      const ev = evaluatePromo(promoState.config, spentUsd)
+      if (ev.overAlert) alerts.push(...buildPromoAlertLines(promoState.config, ev))
+      if (ev.grantDayToday) alerts.push(...buildPromoGrantCheckLines(promoState.config))
+      promo = {
+        status: 'ok',
+        monthly_usd: promoState.config.monthlyUsd,
+        alert_spent_usd: promoState.config.alertSpentUsd,
+        cycle_start: ev.cycleStart.toISOString().slice(0, 10),
+        next_grant: ev.nextGrant.toISOString().slice(0, 10),
+        spent_usd: Number(spentUsd.toFixed(4)),
+        remaining_usd: Number(ev.remainingUsd.toFixed(2)),
+        over_alert: ev.overAlert,
+        grant_day_today: ev.grantDayToday,
+      }
+    } catch (e) {
+      console.error('[cron/cost-alert] promo fetch failed:', e instanceof Error ? e.message : e)
+      alerts.push(`毎月の無料クレジットの消費の取得に失敗しました: ${e instanceof Error ? e.message : String(e)}`)
+      promo = { status: 'error' }
+    }
+  }
+  console.log('[cron/cost-alert] promo', JSON.stringify(promo))
+
   // 1. 残高（2026-10-11 事業主決定: N's factory 側の消費が大きいため、CiDAO のキー分だけで判定する）
-  if (Number.isFinite(baselineUsd) && baselineAt) {
+  //    無料分の設定が正しく入っているあいだは判定しない（無料分から先に引かれるので、この引き算は誤報になる）
+  if (promoState.status !== 'ok' && Number.isFinite(baselineUsd) && baselineAt) {
     try {
       const cbiIds = await fetchCbiKeyIds(adminKey)
       const s = await fetchSpentSince(adminKey, new Date(baselineAt), cbiIds)
@@ -352,6 +399,7 @@ export async function GET(request: Request) {
     org_spent_usd: orgSpent === null ? null : Number(orgSpent.toFixed(4)),
     remaining_usd: remaining === null ? null : Number(remaining.toFixed(2)),
     threshold_usd: threshold,
+    promo,
     shared_credit: sharedCredit,
     expiring_keys: expiring.map((k) => ({ name: k.name, expires_at: k.expires_at })),
     alerted: alerts.length > 0,
