@@ -25,6 +25,18 @@ export default function BusPage() {
       <BusMap />
       <section className="rounded-lg border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
         <ul className="list-disc space-y-1 pl-5">
+          <li>
+            バスが無い時間や場所では、タクシーも使えます。市内のタクシー会社と電話番号は、印西市の
+            <a
+              href="https://www.city.inzai.lg.jp/0000021865.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mx-1 text-blue-600 hover:underline"
+            >
+              印西市の公共交通のご案内
+            </a>
+            に一覧があります（別の窓で開きます）。
+          </li>
           <li>いま載せているのは、ふれあいバス（7ルート・令和8年2月1日改正の時刻表）と、宗像路線（赤ルート・青ルート）・六合路線です。京成バス千葉セントラルの路線は、線とバス停の位置だけを載せています（時刻表は、会社のご協力が得られなかったため載せていません）。</li>
           <li>ふれあいバスは、市が公開している時刻表をもとに、この地図の運営が時刻を写したものです。路線の線とバスの動きは、バス停からバス停までを道路に沿ってたどって作っています（実際に通る道と違う所があるかもしれません）。</li>
           <li>
