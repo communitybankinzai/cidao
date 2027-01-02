@@ -65,18 +65,26 @@ if (!env.ANTHROPIC_API_KEY) { console.error('ANTHROPIC_API_KEY 未設定'); proc
 const db = new pg.Client({ connectionString: env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
 await db.connect()
 
-const anthropic = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })
+// 手元のキーは「anthropic-workspace-id ヘッダーが必須」と 400 を返す（src/lib/disaster-sns-road-ai.ts と同じ事情）。
+// .env.local に ANTHROPIC_WORKSPACE_ID があるときだけ付ける。
+const anthropic = new Anthropic({
+  apiKey: env.ANTHROPIC_API_KEY,
+  defaultHeaders: env.ANTHROPIC_WORKSPACE_ID ? { 'anthropic-workspace-id': env.ANTHROPIC_WORKSPACE_ID } : undefined,
+})
 
 // ---- 対象団体取得 ---------------------------------------------
+// 既に入っている欄を上書きしないため、拡充で書く欄はすべて読んでおく（2027-01-02）。
+const ORG_COLS = 'id, name, type, description, inzai_registration_number, website_url, sns_links, ' +
+  'activity_detail, activity_area, contact_email, contact_url, info_verified'
 let orgs
 if (OPT.org) {
-  const r = await db.query(`SELECT id, name, type, description, website_url, sns_links FROM public.organizations WHERE id = $1`, [OPT.org])
+  const r = await db.query(`SELECT ${ORG_COLS} FROM public.organizations WHERE id = $1`, [OPT.org])
   orgs = r.rows
 } else {
   const where = OPT.reenrich ? '' : 'WHERE enriched_at IS NULL'
   const limit = OPT.all ? '' : `LIMIT ${OPT.limit}`
   const r = await db.query(`
-    SELECT id, name, type, description, website_url, sns_links
+    SELECT ${ORG_COLS}
     FROM public.organizations
     ${where}
     ORDER BY created_at ASC
@@ -180,7 +188,15 @@ const SYSTEM = `あなたは印西市の市民活動団体に関する公開情�
 - 同名の別団体（特に他自治体の団体）を取り違えないこと。印西市の団体であることを必ず確認する
 - 確信が持てない情報は null にして notes に書く。推測で埋めない
 - SNS アカウントは「その団体本人のアカウント」と確信できるもののみ
-- 出典 URL は必ず実際に web_search で見つけたものを sources に入れる`
+- 出典 URL は必ず実際に web_search で見つけたものを sources に入れる
+
+書いてはいけないこと（団体の公開ページにそのまま載るため）：
+- 団体への評価・課題・弱み（例：高齢化、担い手不足、会員の減少、活動の停滞、解散や廃止のおそれ）。活動の中身だけを書く
+- 「現在の活動状況は不明」「確認できない」などの推測や断り書きは activity_detail に書かない（notes に書く）
+- 団体が解散した・役割を終えた・活動を休止した、と断定しない。事業や路線の廃止・終了などの出来事も activity_detail には書かず notes に書く（団体本人に確かめていないため）
+- 個人の氏名（代表者・役員・事務局の担当者を含む）、個人の電話番号・携帯番号・住所。activity_detail にも notes にも書かない
+- contact_email は団体の窓口として公開されているアドレスだけ。個人のものか迷うときは null
+- 引用の印やタグ（cite など）を文に入れない。ふつうの文章だけで書く`
 
 // ---- 1団体ぶんを処理 -----------------------------------------
 async function enrichOne(org) {
@@ -219,7 +235,25 @@ async function enrichOne(org) {
     return { ok: false, reason: 'no_tool_call' }
   }
 
-  return { ok: true, data: submit.input, usage, cost }
+  return { ok: true, data: cleanExtraction(submit.input), usage, cost }
+}
+
+// ---- 文の掃除（2027-01-02）-----------------------------------
+// web_search の引用の印「(cite index="30-1">…</cite>」が文に残ることがある（試走5件中2件）。印だけ取り除く。
+// 電話番号は団体の公開ページに載せない（個人の携帯が混じるため）。指示文でも禁じているが、出てきたら伏せる。
+const PHONE_RE = /0\d{1,4}[-‐－ー(（]\d{1,4}[-‐－ー)）]\d{3,4}|0[789]0\d{8}/g
+function cleanText(v) {
+  if (typeof v !== 'string') return v
+  const t = v
+    .replace(/[<(（]\/?cite\b[^>]*>/gi, '')
+    .replace(/<\/cite>/gi, '')
+    .replace(PHONE_RE, '（電話番号は省略）')
+    .replace(/[ \t]+\n/g, '\n')
+    .trim()
+  return t || null
+}
+function cleanExtraction(d) {
+  return { ...d, activity_detail: cleanText(d.activity_detail), activity_area: cleanText(d.activity_area) || d.activity_area, notes: cleanText(d.notes) }
 }
 
 // ---- URL の生存確認（ハルシネート防止）-----------------------
@@ -286,10 +320,11 @@ async function writeBack(org, ext) {
     }
     if (Object.keys(snsVerified).length > 0) set('sns_links', JSON.stringify(snsVerified))
   }
-  if (ext.activity_detail && ext.activity_detail.length >= 30) set('activity_detail', ext.activity_detail)
-  if (ext.activity_area) set('activity_area', ext.activity_area)
-  if (ext.contact_email && /@/.test(ext.contact_email)) set('contact_email', ext.contact_email)
-  if (ext.contact_url && cleanUrl(ext.contact_url)) set('contact_url', cleanUrl(ext.contact_url))
+  // ここから下の欄も、空欄のときだけ埋める（2027-01-02。団体や運営が入れた中身を上書きしない）
+  if (!org.activity_detail && ext.activity_detail && ext.activity_detail.length >= 30) set('activity_detail', ext.activity_detail)
+  if (!org.activity_area && ext.activity_area) set('activity_area', ext.activity_area)
+  if (!org.contact_email && ext.contact_email && /@/.test(ext.contact_email)) set('contact_email', ext.contact_email)
+  if (!org.contact_url && ext.contact_url && cleanUrl(ext.contact_url)) set('contact_url', cleanUrl(ext.contact_url))
 
   // メタデータは常に更新
   set('enriched_at', new Date().toISOString())
@@ -308,7 +343,8 @@ async function writeBack(org, ext) {
     },
     url_verification: verifiedNotes,
   }))
-  set('info_verified', false)
+  // 確認済みの印は外さない（すでに true の団体はそのまま）
+  if (!org.info_verified) set('info_verified', false)
 
   params.push(org.id)
   const sql = `UPDATE public.organizations SET ${updates.join(', ')} WHERE id = $${n}`
@@ -343,6 +379,12 @@ for (const [i, org] of orgs.entries()) {
       console.error(`    ✗ DB更新失敗: ${e.message}`)
     }
   } else {
+    // DRY-RUN では説明文の全文と、空欄だけ埋める判定を見せる（目で確かめるため）
+    console.log(`    全文: ${d.activity_detail || '(なし)'}`)
+    console.log(`    メモ: ${d.notes || '(なし)'}`)
+    const keep = ['website_url', 'activity_detail', 'activity_area', 'contact_email', 'contact_url'].filter((k) => org[k])
+    if (org.sns_links && Object.keys(org.sns_links).length > 0) keep.push('sns_links')
+    console.log(`    入力済みで上書きしない欄: ${keep.join(', ') || '(なし)'}${org.info_verified ? ' / 確認済みの印は残す' : ''}`)
     // DRY-RUN でもハルシネート検証はする（捏造率比較用）。website_url / sns / sources 全URLを実 fetch
     const urls = []
     if (d.website_url) urls.push(['website_url', d.website_url])
