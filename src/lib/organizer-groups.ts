@@ -69,6 +69,8 @@ const SOURCE_LABELS: Record<string, string> = {
   'inzai-shimin-school': '市民スクール',
   bighop: 'BIG HOP',
   inzainet: 'いんざいネット.com',
+  'inzai-library': '市立図書館',
+  'inzai-koureisha': '高齢者就労支援センター',
 }
 
 export function sourceLabel(externalSource: string | null | undefined): string {

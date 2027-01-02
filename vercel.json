@@ -37,6 +37,10 @@
       "schedule": "0 9 * * *"
     },
     {
+      "path": "/api/cron/inzai-library-sync",
+      "schedule": "15 21 * * *"
+    },
+    {
       "path": "/api/cron/inzai-bunka-sync",
       "schedule": "20 21 * * *"
     },
@@ -63,6 +67,10 @@
     {
       "path": "/api/cron/inzainet-sync",
       "schedule": "50 21 * * *"
+    },
+    {
+      "path": "/api/cron/inzai-koureisha-sync",
+      "schedule": "55 21 * * *"
     },
     {
       "path": "/api/cron/instagram-events-sync",

@@ -45,6 +45,8 @@ export function eventSourceLabel(externalSource: string | null | undefined): str
     case 'inzai-shimin-school': return 'いんざい市民スクール'
     case 'bighop': return 'BIG HOP'
     case 'inzainet': return 'いんざいネット.com'
+    case 'inzai-library': return '印西市立図書館'
+    case 'inzai-koureisha': return '高齢者就労支援センター'
     default: return 'その他の情報元'
   }
 }
